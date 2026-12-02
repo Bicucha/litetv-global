@@ -79,6 +79,9 @@ class _LiteTvShellState extends State<LiteTvShell> {
   ({(_Page, String) key, IptvChannel channel})? _homeGuide;
   // Artwork is decoded on the frame after the home screen first appears.
   bool _paintImages = false;
+  // Inputs reported by the firmware. HDMI tiles appear only for the inputs the
+  // device really exposes, so the row also works on boxes and projectors.
+  List<SignalInput> _signalInputs = const [];
 
   FocusNode _node(Object key) => _nodes.putIfAbsent(key, () => FocusNode(debugLabel: key.toString()));
 
@@ -97,6 +100,7 @@ class _LiteTvShellState extends State<LiteTvShell> {
       _restoreHistory = Timer(const Duration(seconds: 4), () => unawaited(widget.iptv!.prepare()));
     }
     _homeEvents = widget.platform.watchHome().listen((_) => _returnHome(), onError: (Object _) {});
+    unawaited(_loadInputs());
     HardwareKeyboard.instance.addHandler(_trackRemote);
     FocusManager.instance.addListener(_trackFocus);
     _networkUpdates = widget.platform.watchConnectivity().listen(
@@ -254,6 +258,8 @@ class _LiteTvShellState extends State<LiteTvShell> {
       if (!mounted) return;
       final tv = widget.iptv;
       if (tv != null) unawaited(tv.refreshHistory());
+      // Returning home is a good moment to pick up hot-plugged inputs.
+      unawaited(_loadInputs());
       final route = ModalRoute.of(context);
       final hadMenu = route?.isCurrent == false;
       if (_page == _Page.home && !hadMenu && !_contentActive) return;
@@ -673,9 +679,21 @@ class _LiteTvShellState extends State<LiteTvShell> {
               () => _open(_Page.tv, content: true),
               compact: compact,
             ),
-            _quick('hdmi1', 'HDMI 1', Icons.settings_input_hdmi, () => _openInput(port: 1), compact: compact),
-            _quick('hdmi2', 'HDMI 2', Icons.settings_input_hdmi, () => _openInput(port: 2), compact: compact),
-            _quick('hdmi3', 'HDMI 3', Icons.settings_input_hdmi, () => _openInput(port: 3), compact: compact),
+            for (final input in _hdmiInputs)
+              _quick(
+                'input-${input.id}',
+                input.label,
+                Icons.settings_input_hdmi,
+                () => _openInput(source: input, port: _hdmiPort(input.label)),
+                compact: compact,
+              ),
+            _quick(
+              'sources',
+              _t('Источники', 'Sources'),
+              Icons.input,
+              _openSources,
+              compact: compact,
+            ),
             _quick('apk', _t('Установка APK', 'Install APK'), Icons.download, _openApk, compact: compact),
             _quick(
               'settings',
@@ -957,20 +975,57 @@ class _LiteTvShellState extends State<LiteTvShell> {
 
   bool _inputPending = false;
 
-  void _openSources() => _dialog((_) => SourcesDialog(english: _english));
+  Future<void> _loadInputs() async {
+    final List<SignalInput> inputs;
+    try {
+      inputs = await const PlatformSystem().inputs();
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+    if (!mounted) return;
+    final same =
+        inputs.length == _signalInputs.length &&
+        !inputs.indexed.any(
+          (entry) =>
+              _signalInputs[entry.$1].id != entry.$2.id || _signalInputs[entry.$1].label != entry.$2.label,
+        );
+    if (!same) setState(() => _signalInputs = inputs);
+  }
 
-  Future<void> _openInput({int? port, bool digital = false}) async {
+  /// HDMI ports the firmware reports, at most three tiles.
+  List<SignalInput> get _hdmiInputs =>
+      _signalInputs.where((input) => input.kind == 'hdmi').take(3).toList();
+
+  /// Port number from labels such as "HDMI 2" or "HDMI3 (PC)".
+  int? _hdmiPort(String label) =>
+      int.tryParse(RegExp(r'HDMI[^0-9]*(\d+)', caseSensitive: false).firstMatch(label)?.group(1) ?? '');
+
+  Future<void> _openSources() async {
+    await _dialog((_) => SourcesDialog(english: _english));
+    unawaited(_loadInputs());
+  }
+
+  Future<void> _openInput({int? port, bool digital = false, SignalInput? source}) async {
     if (_inputPending) return;
     _inputPending = true;
     const system = PlatformSystem();
     try {
-      final input = (await system.inputs())
-          .where((input) => digital ? input.isDigitalTuner : input.matchesHdmi(port!))
-          .firstOrNull;
+      var input = source;
+      if (input == null) {
+        final inputs = await system.inputs();
+        input = digital
+            ? inputs.where((item) => item.isDigitalTuner).firstOrNull
+            : port == null
+            ? null
+            : inputs.where((item) => item.matchesHdmi(port)).firstOrNull;
+      }
       final outcome = input == null ? 'unavailable' : await system.openInput(input.id);
       if (outcome != 'unavailable' && outcome != 'unsupported') return;
       if (!mounted) return;
       await _dialog((_) => SourcesDialog(english: _english, preferredHdmi: port, preferDigital: digital));
+      unawaited(_loadInputs());
     } on PlatformException {
       if (mounted) await _dialog((_) => SourcesDialog(english: _english, preferredHdmi: port, preferDigital: digital));
     } finally {

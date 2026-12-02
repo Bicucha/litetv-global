@@ -73,14 +73,20 @@ internal class SystemTools(private val activity: Activity) {
             return
         }
 
-        val settings = Intent(Settings.ACTION_HOME_SETTINGS)
-        val roles = if (Build.VERSION.SDK_INT >= 29) activity.getSystemService(RoleManager::class.java) else null
-        val role = if (Build.VERSION.SDK_INT >= 29 && roles?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
-            roles.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        // 1) The official role request asks the system to hand HOME to LiteTV and
+        //    works on Google TV, Xiaomi and other Android TV 10+ builds.
+        val role = if (Build.VERSION.SDK_INT >= 29) {
+            activity.getSystemService(RoleManager::class.java)
+                ?.takeIf { it.isRoleAvailable(RoleManager.ROLE_HOME) }
+                ?.createRequestRoleIntent(RoleManager.ROLE_HOME)
         } else null
+        // 2) Home settings stays the fallback for Android 7 to 9 and for the
+        //    firmwares that hide or ignore the role request.
+        val settings = Intent(Settings.ACTION_HOME_SETTINGS)
 
         pendingHome = result
-        if (openForResult(settings) || (role != null && openForResult(role))) return
+        if (role != null && openForResult(role)) return
+        if (openForResult(settings)) return
         pendingHome = null
         result.success("unsupported")
     }
@@ -171,6 +177,7 @@ private class TvSources(private val activity: Activity) {
     }
 
     private var pendingInput: MethodChannel.Result? = null
+    private var pendingId: String? = null
 
     fun open(id: String, result: MethodChannel.Result) {
         val input = available().firstOrNull { it.id == id }
@@ -184,6 +191,7 @@ private class TvSources(private val activity: Activity) {
         }
         if (input.isPassthroughInput) {
             pendingInput = result
+            pendingId = id
             try {
                 activity.startActivityForResult(
                     Intent(activity, InputActivity::class.java).putExtra("input", id),
@@ -192,9 +200,11 @@ private class TvSources(private val activity: Activity) {
                 return
             } catch (_: android.content.ActivityNotFoundException) {
                 pendingInput = null
+                pendingId = null
                 result.success("unavailable")
             } catch (_: SecurityException) {
                 pendingInput = null
+                pendingId = null
                 result.success("unavailable")
             }
             return
@@ -206,9 +216,18 @@ private class TvSources(private val activity: Activity) {
 
     fun onResult(request: Int, status: Int): Boolean {
         if (request != SHOW_INPUT) return false
-        val result = pendingInput
+        val result = pendingInput ?: return true
+        val id = pendingId
         pendingInput = null
-        result?.success(if (status == InputActivity.INPUT_FAILED) "unavailable" else "closed")
+        pendingId = null
+        // Some firmwares refuse third-party TV sessions for HDMI, but their own
+        // TV app can still switch the input, so try it before giving up.
+        if (status == InputActivity.INPUT_FAILED && id != null) {
+            val fallback = Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id))
+            result.success(if (openTvIntent(fallback)) "tv_app" else "unavailable")
+            return true
+        }
+        result.success(if (status == InputActivity.INPUT_FAILED) "unavailable" else "closed")
         return true
     }
 
@@ -229,11 +248,20 @@ private class TvSources(private val activity: Activity) {
 
     fun openTvApp(): Boolean {
         if (openTvIntent(Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI))) return true
-        return listOf("com.android.tv", "com.google.android.tv").any { packageName ->
+        // Vendor TV apps cover firmwares that ignore the standard channel intent:
+        // AOSP Live TV, Google TV and Xiaomi PatchWall builds.
+        return TV_APPS.any { packageName ->
             activity.packageManager.getLeanbackLaunchIntentForPackage(packageName)
                 ?.let(activity::tryActivity) == true
         }
     }
+
+    private val TV_APPS = listOf(
+        "com.android.tv",
+        "com.google.android.tv",
+        "com.google.android.apps.tv.live",
+        "com.mitv.tvhome",
+    )
 
     fun menu(): String {
         if (cvte.open()) return "menu"

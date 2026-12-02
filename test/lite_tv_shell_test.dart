@@ -165,6 +165,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['three', 'three']);
   });
+  testWidgets('quick access lists only the HDMI inputs the device reports', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('com.litetv.launcher/system');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'inputs') {
+        return [
+          {'id': 'one', 'label': 'HDMI 1', 'kind': 'hdmi'},
+          {'id': 'two', 'label': 'HDMI2 (PC)', 'kind': 'hdmi'},
+          {'id': 'dtv', 'label': 'Tuner(DTV)', 'kind': 'tuner'},
+        ];
+      }
+      throw MissingPluginException();
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await load(tester);
+
+    expect(find.text('HDMI 1'), findsOneWidget);
+    expect(find.text('HDMI2 (PC)'), findsOneWidget);
+    expect(find.text('HDMI 3'), findsNothing);
+    expect(find.text('Источники'), findsOneWidget);
+  });
+
   testWidgets('D-pad focus activates tabs without OK', (tester) async {
     final environment = await load(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
