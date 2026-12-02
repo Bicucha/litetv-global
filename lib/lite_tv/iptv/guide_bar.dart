@@ -7,12 +7,12 @@ import '../../widgets/marquee_text.dart';
 import 'catalog.dart';
 import 'library.dart';
 
-/// Компактный блок «Сейчас» и «Далее» для одного канала.
+/// Compact "Now" and "Next" block for a single channel.
 ///
-/// Локальные плейлисты читают расписание из уже загруженного XMLTV при каждой
-/// отрисовке. Для каналов прошивки используется кешированный ответ
-/// [IptvLibrary.broadcastDetails], а ответ прошлого канала отбрасывается по
-/// номеру запроса, поэтому быстрая смена фокуса не подменяет расписание.
+/// Local playlists read the schedule from the already loaded XMLTV on every
+/// build. Firmware channels use the cached [IptvLibrary.broadcastDetails]
+/// response, and a reply for the previous channel is dropped by request
+/// number, so fast focus changes cannot swap the schedule.
 class ChannelGuideBar extends StatefulWidget {
   const ChannelGuideBar({
     super.key,

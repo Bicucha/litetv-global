@@ -75,9 +75,9 @@ class _LiteTvShellState extends State<LiteTvShell> {
       _scroll.putIfAbsent(page, () => ScrollController(initialScrollOffset: _workspace.workspaceOffset(page.name)));
   var _initialFocus = true;
   bool _contentActive = false;
-  // Канал, выбранный на главной, для блока «Сейчас» и «Далее».
+  // Channel focused on the home screen, for the "Now" and "Next" block.
   ({(_Page, String) key, IptvChannel channel})? _homeGuide;
-  // Обложки декодируются со следующего кадра после первого показа главной.
+  // Artwork is decoded on the frame after the home screen first appears.
   bool _paintImages = false;
 
   FocusNode _node(Object key) => _nodes.putIfAbsent(key, () => FocusNode(debugLabel: key.toString()));
@@ -90,8 +90,8 @@ class _LiteTvShellState extends State<LiteTvShell> {
   void initState() {
     super.initState();
     _workspace = context.read<SettingsService>();
-    // После включения телевизора лаунчер открывает главную: последний канал
-    // не должен подменять последнее использованное состояние.
+    // After the television is switched on, the launcher opens the home tab:
+    // the last channel must not replace the last used state.
     _page = _Page.home;
     if (widget.iptv != null) {
       _restoreHistory = Timer(const Duration(seconds: 4), () => unawaited(widget.iptv!.prepare()));
@@ -305,8 +305,8 @@ class _LiteTvShellState extends State<LiteTvShell> {
         unawaited(_markStartup('uiReady'));
         final focus = FocusManager.instance.primaryFocus;
         if (focus != null && focus is! FocusScopeNode && focus.context?.mounted == true) StartupProbe.focusAvailable();
-        // Фокус содержимого после включения не восстанавливается: лаунчер
-        // открывается на главной с фокусом в шапке, иначе стрелки уходят в плитки.
+        // Content focus is not restored after power-on: the launcher opens on
+        // the home tab with header focus, otherwise the arrows move into tiles.
         _node(_Page.home).requestFocus();
       });
     }
@@ -352,9 +352,9 @@ class _LiteTvShellState extends State<LiteTvShell> {
     final bytes = wallpapers.wallpaperBytes;
     final recent = settings.recentPackages.toSet().map((id) => visible[id]).whereType<App>().toList();
     final pinnedApps = settings.favoritesFor(visible.keys.toSet());
-    // Фон с полноэкранным изображением и цветовым фильтром живёт в собственном
-    // слое: при смене фокуса перерисовывается только содержимое, а растр фона
-    // берётся из кэша. Внешний вид не меняется.
+    // The full-screen background with its colour filter lives in its own layer:
+    // a focus change repaints only the content, while the background raster is
+    // taken from the cache. The appearance does not change.
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -495,8 +495,8 @@ class _LiteTvShellState extends State<LiteTvShell> {
                       }
                       if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
                         final index = page.index + (key == LogicalKeyboardKey.arrowLeft ? -1 : 1);
-                        // На краю ряда шапки событие остаётся здесь: иначе оно
-                        // проваливается в обход и переводит фокус в содержимое.
+                        // At the edge of the header row the event stays here: otherwise it
+                        // falls through to traversal and moves focus into the content.
                         if (index < 0 || index >= _Page.values.length) return KeyEventResult.handled;
                         _open(_Page.values[index]);
                         return KeyEventResult.handled;

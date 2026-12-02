@@ -60,7 +60,7 @@ void main() {
   });
 
   testWidgets('width is measured with the current text scale', (tester) async {
-    // «mmmm» в тестовом шрифте — 4 квадрата по fontSize: 60 px при масштабе 1.
+    // "mmmm" in the test font is four squares of fontSize: 60 px at scale 1.
     await pump(tester, 'mmmm', width: 80);
     expect(find.byType(ClipRect), findsNothing);
 
@@ -79,7 +79,7 @@ void main() {
     final distance = controller.duration!.inMilliseconds / 1000 * 34;
     final paragraph = tester.renderObject<RenderParagraph>(find.text(long).first);
 
-    // Иначе конец цикла не совпадает с началом и в прокрутке виден рывок.
+    // Otherwise the end of the cycle does not match its start and the scroll jumps.
     expect(distance, moreOrLessEquals(paragraph.size.width + 48, epsilon: 1));
     await tester.pumpWidget(const SizedBox.shrink());
   });

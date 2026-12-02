@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Однострочный текст, который прокручивается, если не помещается в отведённую
-/// ширину. В режиме без анимаций и при помещающемся тексте ведёт себя как
-/// обычный Text с многоточием, поэтому постоянного движения нет.
+/// Single-line text that scrolls when it does not fit the given width.
+/// Without animations, and when the text fits, it behaves like a regular Text
+/// with an ellipsis, so nothing keeps moving.
 class MarqueeText extends StatefulWidget {
   const MarqueeText(
     this.text, {
@@ -18,9 +18,9 @@ class MarqueeText extends StatefulWidget {
   final TextStyle? style;
   final bool animate;
 
-  /// Если true, при системном «уменьшении движения» текст просто обрезается.
-  /// Для раскрытия длинного названия передачи прокрутка нужна всегда,
-  /// поэтому блок расписания передаёт false.
+  /// When true, the text is just truncated under the system reduce-motion setting.
+  /// A long programme title must stay readable, so scrolling is always needed
+  /// and the guide block passes false.
   final bool respectReduceMotion;
   final double gap;
   final double pixelsPerSecond;
@@ -40,13 +40,13 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
 
   ({double width, double height}) _metrics() {
     final painter = TextPainter(
-      // Text сливает свой стиль со стилем по умолчанию, поэтому измеряем
-      // ровно то, что будет нарисовано.
+      // Text merges its style with the default style, so measure exactly
+      // what will be painted.
       text: TextSpan(text: widget.text, style: DefaultTextStyle.of(context).style.merge(widget.style)),
       maxLines: 1,
       textDirection: Directionality.of(context),
-      // Тот же масштаб, что и при отрисовке: иначе сдвиг цикла чуть короче
-      // реальной ширины и в конце прокрутки виден рывок.
+      // The same text scale as at paint time: otherwise the cycle shift is
+      // slightly shorter than the real width and the scroll jumps at the end.
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     final size = (width: painter.width, height: painter.height);
@@ -78,14 +78,14 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
             style: widget.style,
           );
         }
-        // Полный цикл: строка целиком уходит влево и снова появляется справа,
-        // поэтому сдвиг равен ширине текста плюс промежуток, а не величине обрезки.
+        // Full cycle: the whole line leaves to the left and appears on the right
+        // again, so the shift is the text width plus the gap, not the clipped part.
         final distance = metrics.width + widget.gap;
         final duration = Duration(milliseconds: (distance / widget.pixelsPerSecond * 1000).round());
         if (_controller.duration != duration) _controller.duration = duration;
         if (!_controller.isAnimating) _controller.repeat();
-        // Positioned внутри Stack не влияет на размеры, а широкая строка
-        // обрезается ClipRect: ограничения родителя не нарушаются.
+        // Positioned inside a Stack does not affect layout, and the wide line
+        // is clipped by ClipRect, so the parent constraints are respected.
         return SizedBox(
           height: metrics.height,
           child: ClipRect(

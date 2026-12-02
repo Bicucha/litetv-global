@@ -331,8 +331,8 @@ class IptvLibrary extends ChangeNotifier {
     recentIds = await _platform.invokeListMethod<String>('history') ?? const [];
   }
 
-  /// Перечитывает историю показа. Нужна после возврата из плеера: нативная
-  /// история уже обновилась, а строка «Недавние телеканалы» ещё показывает старый порядок.
+  /// Reloads the watch history. Needed after returning from the player: the native
+  /// history is already updated, while the recent channels row still shows the old order.
   Future<void> refreshHistory() async {
     await _loadHistory();
     _changed();

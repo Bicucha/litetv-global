@@ -25,9 +25,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'flauncher_app.dart';
 
-// Аргументы приходят только из MainActivity.getDartEntrypointArgs при включённом
-// измерении. Значение по умолчанию сохраняет точку входа рабочей и для обычного
-// запуска, где Android передаёт пустой список.
+// Arguments arrive only from MainActivity.getDartEntrypointArgs while
+// measurement is enabled. The default keeps the entry point working for a
+// regular launch, where Android passes an empty list.
 Future<void> main([List<String> args = const []]) async {
   final stopwatch = args.contains('--litetv-measure') ? (Stopwatch()..start()) : null;
   WidgetsFlutterBinding.ensureInitialized();

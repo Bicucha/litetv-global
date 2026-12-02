@@ -55,8 +55,8 @@ class AppsService extends ChangeNotifier {
 
   final Duration scanDelay;
 
-  /// Вызывается после успешного запуска, чтобы экран «Недавние» ставил
-  /// приложение на первое место независимо от того, откуда его открыли.
+  /// Called after a successful launch so the recent screen puts the app
+  /// first regardless of the surface it was opened from.
   final Future<void> Function(String packageName)? onLaunched;
 
   Future<bool> launchApp(App app) async {

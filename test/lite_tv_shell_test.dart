@@ -233,15 +233,15 @@ void main() {
     button.node.requestFocus();
   }
 
-  // Бегущая строка в блоке расписания может анимироваться, поэтому
-  // pumpAndSettle здесь неприменим: прокручиваем кадры вручную.
+  // The marquee in the guide block may animate, so pumpAndSettle does not
+  // apply here: pump frames manually instead.
   Future<void> settle(WidgetTester tester) async {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
   }
 
-  // Лаунчер стартует на главной, поэтому вкладку ТВ открываем нажатием.
+  // The launcher starts on the home tab, so the TV tab is opened by a tap.
   Future<void> openTvTab(WidgetTester tester) async {
     await tester.tap(find.text('ТВ').first);
     await tester.pump();
@@ -315,7 +315,7 @@ void main() {
     expect(find.byType(ChannelTile), findsNWidgets(2));
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await settle(tester);
-    // Пока канал не выбран, окна с расписанием быть не должно.
+    // Until a channel is selected there must be no schedule block.
     expect(find.text('Сейчас'), findsNothing);
 
     focusChannelTile(tester, 0);
@@ -502,7 +502,7 @@ void main() {
       'recent_packages': ['demo.alpha', 'demo.beta'],
     });
     await openTvTab(tester);
-    // Каталог уже загружен вкладкой ТВ; возвращаемся на главную.
+    // The catalog is already loaded by the TV tab; return to the home tab.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await settle(tester);
     expect(find.text('НЕДАВНИЕ ТЕЛЕКАНАЛЫ'), findsOneWidget);
