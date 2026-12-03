@@ -17,6 +17,7 @@
  */
 
 import 'package:flauncher/lite_tv/iptv/library.dart';
+import 'package:flauncher/lite_tv/performance.dart';
 import 'package:flauncher/lite_tv/platform.dart';
 import 'package:flauncher/lite_tv/setup/dependencies.dart';
 import 'package:flauncher/lite_tv/setup/wizard.dart';
@@ -65,6 +66,9 @@ class FLauncherApp extends StatelessWidget {
         },
       ),
       ChangeNotifierProvider(create: (_) => IptvLibrary(_sharedPreferences)),
+      ChangeNotifierProvider(
+        create: (context) => PerformanceController(settings: context.read<SettingsService>())..load(),
+      ),
       Provider(create: (_) => DependencyManager(_sharedPreferences)),
       ChangeNotifierProxyProvider<SettingsService, WallpaperService>(
         create: (_) => WallpaperService(_imagePicker, _fLauncherChannel),
@@ -72,9 +76,10 @@ class FLauncherApp extends StatelessWidget {
       ),
       Provider<TickerModel>(create: (_) => TickerModel(null)),
     ],
-    child: Consumer<SettingsService>(
-      builder: (context, settings, _) {
-        final animations = settings.appHighlightAnimationEnabled;
+    child: Consumer2<SettingsService, PerformanceController>(
+      builder: (context, settings, performance, _) {
+        // Lite keeps decorative motion off even when the toggle was left on.
+        final animations = settings.appHighlightAnimationEnabled && performance.limits.animations;
         return MaterialApp(
           title: 'LiteTV Launcher',
           themeMode: settings.darkTheme ? ThemeMode.dark : ThemeMode.light,

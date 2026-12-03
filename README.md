@@ -65,6 +65,18 @@ Any spare button on the remote can be assigned in **Settings → Television → 
 
 **Diagnostics.** *Settings → System functions → Diagnostics* copies a plain-text report (model, SDK, ABIs, HOME handler, input list, launcher settings) that can be pasted into an issue.
 
+## Performance profiles
+
+LiteTV adapts to the television instead of assuming a fast box. The profile is chosen once at start from what the firmware reports (heap class, the Android Go flag, the primary ABI and the SDK level) and can be overridden in **Settings → Performance**:
+
+| Profile | Chosen for | What it does |
+| --- | --- | --- |
+| Lite | Android Go builds, 128 MB heaps, 32-bit firmware before Android 11 | No decorative motion, 24 MB image cache |
+| Balanced | everything else | Motion on, 64 MB image cache |
+| Ultra | 64-bit devices with at least a 512 MB heap | Motion on, 160 MB image cache |
+
+`Auto` stays the default and follows the device. The active profile and the reason behind it are printed by *Settings → System functions → Diagnostics*, so a report can explain why a television ended up in Lite.
+
 ## Privacy
 
 - No advertising, no analytics and no mandatory telemetry. Every measurement stays on the television.

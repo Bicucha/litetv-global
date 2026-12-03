@@ -1,7 +1,7 @@
 ﻿name: flauncher
 description: LiteTV Launcher for Android TV, based on FLauncher.
 publish_to: none
-version: 0.9.19+33
+version: 0.9.20+34
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
@@ -10,6 +10,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Pinned together with drift_dev: code generation cannot run with the current
+  # SDK, because build_runner asks for frontend_server.dart.snapshot while the
+  # SDK only ships AOT snapshots. Bump drift and drift_dev in one change after
+  # checking that dart run build_runner build regenerates the database.
   drift: 2.5.0
   image_picker: ^1.1.2
   intl: ^0.20.2

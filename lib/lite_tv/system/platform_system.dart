@@ -11,6 +11,8 @@ class DeviceReport {
     this.previousHomeComponent,
     this.previousHome,
     this.adbSetting,
+    this.memoryClassMb = 0,
+    this.lowRam = false,
   });
 
   factory DeviceReport.fromMap(Map<Object?, Object?> map) => DeviceReport(
@@ -23,6 +25,8 @@ class DeviceReport {
     previousHomeComponent: map['previousHomeComponent'] as String?,
     previousHome: map['previousHome'] as String?,
     adbSetting: map['adbSetting'] as bool?,
+    memoryClassMb: map['memoryClass'] as int? ?? 0,
+    lowRam: map['lowRam'] == true,
   );
 
   final String model;
@@ -32,6 +36,12 @@ class DeviceReport {
   final String? homeComponent, previousHomeComponent;
   final String? previousHome;
   final bool isHome;
+
+  /// Heap class reported by the firmware, in megabytes.
+  final int memoryClassMb;
+
+  /// Android Go style build that asks apps to use as little memory as possible.
+  final bool lowRam;
 
   /// This flag describes the system setting when readable, never a connection.
   final bool? adbSetting;

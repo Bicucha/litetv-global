@@ -40,6 +40,7 @@ internal class SystemTools(private val activity: Activity) {
     fun info(): Map<String, Any?> {
         val current = currentHome()
         val saved = previousHome()
+        val activityManager = activity.getSystemService(android.app.ActivityManager::class.java)
         val adbSetting = if (Build.VERSION.SDK_INT >= 30) null else try {
             Settings.Global.getInt(activity.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
         } catch (_: SecurityException) {
@@ -49,6 +50,10 @@ internal class SystemTools(private val activity: Activity) {
             "model" to Build.MODEL,
             "sdk" to Build.VERSION.SDK_INT,
             "abis" to Build.SUPPORTED_ABIS.toList(),
+            // Heap class and the Android Go flag describe how much the device can
+            // take, so the launcher can pick a profile before loading artwork.
+            "memoryClass" to (activityManager?.memoryClass ?: 0),
+            "lowRam" to (activityManager?.isLowRamDevice ?: false),
             "currentHome" to current?.packageName,
             "isHome" to (current == liteHome),
             "homeComponent" to current?.flattenToShortString(),

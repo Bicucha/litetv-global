@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/settings_service.dart';
+import '../performance.dart';
 import '../tv_focus.dart';
 import 'platform_system.dart';
 
@@ -271,6 +272,15 @@ class _DiagnosticsDialogState extends State<DiagnosticsDialog> {
   // Collected once: the dialog is rebuilt while the report is copied.
   late final Future<String> _reportFuture = _report(context.read<SettingsService>());
 
+  /// Present only inside the launcher; the dialog stays usable on its own.
+  PerformanceController? get _performance {
+    try {
+      return context.read<PerformanceController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   String t(String ru, String en) => widget.english ? en : ru;
 
   Future<String> _report(SettingsService settings) async {
@@ -295,6 +305,15 @@ class _DiagnosticsDialogState extends State<DiagnosticsDialog> {
     buffer.writeln('inputMode: ${settings.inputMode}');
     buffer.writeln('hiddenInputs: ${settings.hiddenInputs.length}');
     buffer.writeln('remoteKeys: ${settings.keyMap.length}');
+    final performance = _performance;
+    if (performance != null) {
+      buffer.writeln(
+        'profile: ${performance.active.id} (${performance.automatic ? 'auto' : 'manual'}, '
+        '${performance.capabilities.memoryClassMb} MB heap'
+        '${performance.capabilities.lowRam ? ', low ram' : ''})',
+      );
+      buffer.writeln('imageCache: ${performance.limits.imageCacheBytes >> 20} MB');
+    }
     buffer.writeln('theme: ${settings.darkTheme ? 'dark' : 'light'}');
     buffer.writeln('font: ${settings.textPercent}%');
     buffer.writeln('margins: ${settings.overscan}');

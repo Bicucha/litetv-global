@@ -25,6 +25,7 @@ import 'iptv/library.dart';
 import 'iptv/page.dart';
 import 'iptv/parental_dialog.dart';
 import 'platform.dart';
+import 'performance.dart';
 import 'startup_probe.dart';
 import 'sections/store_page.dart';
 import 'sections/tv_page.dart';
@@ -1162,7 +1163,9 @@ class _LiteTvShellState extends State<LiteTvShell> with WidgetsBindingObserver {
   Widget _section(String ru, String en) =>
       Padding(padding: const EdgeInsets.only(top: 14, bottom: 10), child: _caption(_t(ru, en)));
 
-  Widget _settings(SettingsService settings) => ListView(
+  Widget _settings(SettingsService settings) {
+    final performance = _performance;
+    return ListView(
     controller: _controller(_Page.settings),
     padding: const EdgeInsets.only(bottom: 12),
     children: [
@@ -1327,9 +1330,17 @@ class _LiteTvShellState extends State<LiteTvShell> with WidgetsBindingObserver {
       ),
       _section('Производительность', 'Performance'),
       _option(
+        'profile',
+        _t('Профиль производительности', 'Performance profile'),
+        _profileLabel(settings, performance),
+        () => _chooseProfile(settings),
+      ),
+      _option(
         'animation',
         _t('Декоративные анимации', 'Decorative animations'),
-        settings.appHighlightAnimationEnabled ? _t('Вкл.', 'On') : _t('Выкл.', 'Off'),
+        (performance?.limits.animations ?? true)
+            ? (settings.appHighlightAnimationEnabled ? _t('Вкл.', 'On') : _t('Выкл.', 'Off'))
+            : _t('Выкл. (профиль Lite)', 'Off (Lite profile)'),
         () => settings.setAppHighlightAnimationEnabled(!settings.appHighlightAnimationEnabled),
       ),
       if (widget.setupBuilder != null) ...[
@@ -1343,6 +1354,61 @@ class _LiteTvShellState extends State<LiteTvShell> with WidgetsBindingObserver {
       }),
     ],
   );
+  }
+
+  String _profileLabel(SettingsService settings, PerformanceController? performance) {
+    if (performance == null) return _t('Автоматически', 'Automatic');
+    final active = performance.active.label;
+    if (performance.automatic) return '${_t('Автоматически', 'Automatic')} ($active)';
+    return active;
+  }
+
+  /// The controller lives above the shell in the app; the shell also renders in
+  /// tests and previews without it.
+  PerformanceController? get _performance {
+    try {
+      return context.watch<PerformanceController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  Future<void> _chooseProfile(SettingsService settings) async {
+    final performance = _performance;
+    final picked = await _dialog<String>(
+      (context) => SimpleDialog(
+        title: Text(_t('Профиль производительности', 'Performance profile')),
+        children: [
+          for (final id in ['auto', 'lite', 'balanced', 'ultra'])
+            TvFocusRegion(
+              child: SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop(id),
+                child: Text(_profileChoiceLabel(id, settings, performance)),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    await settings.setPerformanceProfile(picked);
+    if (mounted) performance?.refresh();
+  }
+
+  String _profileChoiceLabel(String id, SettingsService settings, PerformanceController? performance) {
+    if (id == 'auto') {
+      final suggested = performance?.capabilities.suggestedProfile.label;
+      return suggested == null
+          ? _t('Автоматически', 'Automatic')
+          : '${_t('Автоматически', 'Automatic')} · $suggested';
+    }
+    final profile = PerformanceProfile.byId(id)!;
+    final selected = settings.performanceProfile == id ? '✓ ' : '';
+    return switch (profile) {
+      PerformanceProfile.lite => '$selected${profile.label} · ${_t('меньше памяти и анимаций', 'less memory and motion')}',
+      PerformanceProfile.balanced => '$selected${profile.label} · ${_t('обычный режим', 'everyday mode')}',
+      PerformanceProfile.ultra => '$selected${profile.label} · ${_t('больше кеша и эффектов', 'more cache and effects')}',
+    };
+  }
 
   String _storeName(String value) => switch (value) {
     'play' => 'Google Play',

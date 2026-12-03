@@ -195,6 +195,14 @@ class SettingsService extends ChangeNotifier {
     await _save(_sharedPreferences.setString('input_mode', value));
   }
 
+  /// `auto` lets the device decide, otherwise one of Lite, Balanced or Ultra.
+  String get performanceProfile => _sharedPreferences.getString('performance_profile') ?? 'auto';
+
+  Future<void> setPerformanceProfile(String value) async {
+    if (value != 'auto' && !const {'lite', 'balanced', 'ultra'}.contains(value)) return;
+    await _save(_sharedPreferences.setString('performance_profile', value));
+  }
+
   /// Inputs the user hid from the quick access row.
   Set<String> get hiddenInputs =>
       _hiddenInputs ??= (_sharedPreferences.getStringList('hidden_inputs') ?? const []).toSet();
