@@ -59,7 +59,7 @@ class LiteTvShell extends StatefulWidget {
   State<LiteTvShell> createState() => _LiteTvShellState();
 }
 
-class _LiteTvShellState extends State<LiteTvShell> {
+class _LiteTvShellState extends State<LiteTvShell> with WidgetsBindingObserver {
   final _network = ValueNotifier(ConnectivityStatus.unknown);
   final _body = FocusScopeNode(debugLabel: 'LiteTV content');
   final _nodes = <Object, FocusNode>{};
@@ -68,6 +68,8 @@ class _LiteTvShellState extends State<LiteTvShell> {
   late final StreamSubscription<void> _homeEvents;
   bool _homeScheduled = false;
   Timer? _restoreHistory;
+  Timer? _focusSave;
+  ({_Page page, String value})? _pendingFocus;
   ({int stamp, int key, FocusNode? before, Stopwatch elapsed})? _navigationSample;
   late final SettingsService _workspace;
   late _Page _page;
@@ -76,8 +78,9 @@ class _LiteTvShellState extends State<LiteTvShell> {
       _scroll.putIfAbsent(page, () => ScrollController(initialScrollOffset: _workspace.workspaceOffset(page.name)));
   var _initialFocus = true;
   bool _contentActive = false;
-  // Channel focused on the home screen, for the "Now" and "Next" block.
-  ({(_Page, String) key, IptvChannel channel})? _homeGuide;
+  // Channel focused on the home screen, for the "Now" and "Next" block. It is a
+  // notifier so focusing a tile repaints the block alone instead of the shell.
+  final _homeGuide = ValueNotifier<({(_Page, String) key, IptvChannel channel})?>(null);
   // Artwork is decoded on the frame after the home screen first appears.
   bool _paintImages = false;
   // Inputs reported by the firmware. HDMI tiles appear only for the inputs the
@@ -104,6 +107,7 @@ class _LiteTvShellState extends State<LiteTvShell> {
     unawaited(_loadInputs());
     HardwareKeyboard.instance.addHandler(_trackRemote);
     FocusManager.instance.addListener(_trackFocus);
+    WidgetsBinding.instance.addObserver(this);
     _networkUpdates = widget.platform.watchConnectivity().listen(
       (status) => _network.value = status,
       onError: (Object _) => _network.value = ConnectivityStatus.unknown,
@@ -113,11 +117,15 @@ class _LiteTvShellState extends State<LiteTvShell> {
   @override
   void dispose() {
     _restoreHistory?.cancel();
+    _focusSave?.cancel();
+    _flushFocus();
+    WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_trackRemote);
     FocusManager.instance.removeListener(_trackFocus);
     unawaited(_networkUpdates.cancel());
     unawaited(_homeEvents.cancel());
     _network.dispose();
+    _homeGuide.dispose();
     _body.dispose();
     for (final node in _nodes.values) {
       node.dispose();
@@ -510,10 +518,21 @@ class _LiteTvShellState extends State<LiteTvShell> {
                 ),
               ),
             ),
-            if (_page == _Page.home && _contentActive && _homeGuide != null) ...[
-              const SizedBox(height: 8),
-              ChannelGuideBar(library: widget.iptv!, channel: _homeGuide!.channel, english: _english),
-            ],
+            if (_page == _Page.home && widget.iptv != null)
+              ValueListenableBuilder<({(_Page, String) key, IptvChannel channel})?>(
+                valueListenable: _homeGuide,
+                builder: (_, guide, _) {
+                  if (!_contentActive || guide == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: ChannelGuideBar(
+                      library: widget.iptv!,
+                      channel: guide.channel,
+                      english: _english,
+                    ),
+                  );
+                },
+              ),
             const SizedBox(height: 10),
             Divider(color: colors.outlineVariant, height: 12),
             _footer(),
@@ -839,9 +858,9 @@ class _LiteTvShellState extends State<LiteTvShell> {
       onFocusChange: (focused) {
         if (focused) {
           _rememberFocus(key);
-          setState(() => _homeGuide = (key: key, channel: channel));
-        } else if (_homeGuide?.key == key) {
-          setState(() => _homeGuide = null);
+          _homeGuide.value = (key: key, channel: channel);
+        } else if (_homeGuide.value?.key == key) {
+          _homeGuide.value = null;
         }
       },
       t: _t,
@@ -1012,7 +1031,24 @@ class _LiteTvShellState extends State<LiteTvShell> {
 
   void _rememberFocus((_Page, String) key) {
     _lastFocused[key.$1] = key;
-    unawaited(_workspace.saveWorkspaceFocus(key.$1.name, key.$2));
+    _pendingFocus = (page: key.$1, value: key.$2);
+    _focusSave?.cancel();
+    _focusSave = Timer(const Duration(milliseconds: 400), _flushFocus);
+  }
+
+  /// Writing on every arrow press costs a preferences write per key, so the
+  /// latest position is stored after the user pauses and when the app leaves.
+  void _flushFocus() {
+    _focusSave?.cancel();
+    _focusSave = null;
+    final pending = _pendingFocus;
+    _pendingFocus = null;
+    if (pending != null) unawaited(_workspace.saveWorkspaceFocus(pending.page.name, pending.value));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _flushFocus();
   }
 
   Widget _surface({required bool focused, Color? fill, required Widget child}) {

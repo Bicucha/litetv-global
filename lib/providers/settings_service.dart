@@ -120,6 +120,15 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Decoded copies of the JSON-encoded settings. The launcher reads the key
+  /// map on every remote key and the input maps while building the home screen,
+  /// so the decoded values are kept here and rebuilt only when they change.
+  Map<int, String>? _keyMap;
+  Map<String, String>? _inputLabels;
+  Set<String>? _hiddenInputs;
+  Set<String>? _hiddenSections;
+  List<String>? _homeOrder;
+
   int get textPercent => (_sharedPreferences.getInt('text_percent') ?? 110).clamp(90, 140);
   int get overscan => (_sharedPreferences.getInt('overscan') ?? 0).clamp(0, 36);
   String get tileStyle => _sharedPreferences.getString('tile_style') ?? 'color';
@@ -132,24 +141,26 @@ class SettingsService extends ChangeNotifier {
 
   static const historySections = ['recent', 'recentTv'];
   static const homeSections = [...historySections, 'featured', 'quick', 'channels'];
-  List<String> get homeOrder => {
+  List<String> get homeOrder => _homeOrder ??= {
     ...historySections,
     ...(_sharedPreferences.getStringList('home_sections') ?? []).where(homeSections.contains),
     ...homeSections,
-  }.toList();
-  Set<String> get hiddenSections => (_sharedPreferences.getStringList('hidden_sections') ?? []).toSet();
+  }.toList(growable: false);
+  Set<String> get hiddenSections =>
+      _hiddenSections ??= (_sharedPreferences.getStringList('hidden_sections') ?? const []).toSet();
 
   Future<void> setTextPercent(int value) => _save(_sharedPreferences.setInt('text_percent', value.clamp(90, 140)));
   Future<void> setOverscan(int value) => _save(_sharedPreferences.setInt('overscan', value.clamp(0, 36)));
   Future<void> setTileStyle(String value) => _save(_sharedPreferences.setString('tile_style', value));
   Future<void> moveHomeSection(String section, int delta) async {
-    final order = homeOrder;
+    final order = [...homeOrder];
     final index = order.indexOf(section);
     if (index < historySections.length || index + delta < historySections.length || index + delta >= order.length) {
       return;
     }
     order.removeAt(index);
     order.insert(index + delta, section);
+    _homeOrder = order;
     await _save(_sharedPreferences.setStringList('home_sections', order));
   }
 
@@ -185,7 +196,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   /// Inputs the user hid from the quick access row.
-  Set<String> get hiddenInputs => (_sharedPreferences.getStringList('hidden_inputs') ?? const []).toSet();
+  Set<String> get hiddenInputs =>
+      _hiddenInputs ??= (_sharedPreferences.getStringList('hidden_inputs') ?? const []).toSet();
 
   Future<void> setInputHidden(String id, bool hidden) async {
     final current = hiddenInputs;
@@ -194,7 +206,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   /// Custom names for inputs, keyed by the TvInputManager id.
-  Map<String, String> get inputLabels => _decodeMap(_sharedPreferences.getString('input_labels'));
+  Map<String, String> get inputLabels => _inputLabels ??= _decodeMap(_sharedPreferences.getString('input_labels'));
 
   Future<void> setInputLabel(String id, String label) async {
     final current = Map<String, String>.from(inputLabels);
@@ -204,14 +216,12 @@ class SettingsService extends ChangeNotifier {
     } else {
       current[id] = value;
     }
+    _inputLabels = current;
     await _save(_sharedPreferences.setString('input_labels', _encodeMap(current)));
   }
 
   /// Remote buttons the user mapped, keyed by scan code or logical key id.
-  Map<int, String> get keyMap {
-    final raw = _decodeMap(_sharedPreferences.getString('key_map'));
-    return {for (final entry in raw.entries) if (int.tryParse(entry.key) case final code?) code: entry.value};
-  }
+  Map<int, String> get keyMap => _keyMap ??= _decodeKeyMap(_sharedPreferences.getString('key_map'));
 
   Future<void> setKeyAction(int code, String action) async {
     final current = {for (final entry in keyMap.entries) '${entry.key}': entry.value};
@@ -220,10 +230,14 @@ class SettingsService extends ChangeNotifier {
     } else {
       current['$code'] = action;
     }
+    _keyMap = _decodeKeyMap(_encodeMap(current));
     await _save(_sharedPreferences.setString('key_map', _encodeMap(current)));
   }
 
-  Future<void> clearKeyMap() => _save(_sharedPreferences.remove('key_map'));
+  Future<void> clearKeyMap() {
+    _keyMap = const {};
+    return _save(_sharedPreferences.remove('key_map'));
+  }
 
   /// Set once the launcher has been the default Home, so a later OTA reset is
   /// noticed on the next start.
@@ -246,6 +260,11 @@ class SettingsService extends ChangeNotifier {
     } on FormatException {
       return const {};
     }
+  }
+
+  Map<int, String> _decodeKeyMap(String? raw) {
+    final decoded = _decodeMap(raw);
+    return {for (final entry in decoded.entries) if (int.tryParse(entry.key) case final code?) code: entry.value};
   }
 
   String _encodeMap(Map<String, String> value) => jsonEncode(value);

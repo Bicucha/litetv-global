@@ -88,6 +88,37 @@ void main() {
       await settings.setHomeConfirmed(true);
       expect(settings.homeConfirmed, isTrue);
     });
+
+    test('decoded maps stay valid after every write', () async {
+      final settings = await build();
+      final empty = settings.keyMap;
+      expect(identical(settings.keyMap, empty), isTrue, reason: 'the key map is decoded once, not per key press');
+
+      await settings.setKeyAction(183, 'sources');
+      expect(settings.keyMap, {183: 'sources'});
+      await settings.setKeyAction(183, '');
+      expect(settings.keyMap, isEmpty);
+
+      await settings.setInputHidden('hdmi-1', true);
+      expect(settings.hiddenInputs, {'hdmi-1'});
+      await settings.setInputLabel('hdmi-1', 'Console');
+      expect(settings.inputLabels, {'hdmi-1': 'Console'});
+      expect(identical(settings.inputLabels, settings.inputLabels), isTrue);
+    });
+
+    test('home section order is cached and updated on a move', () async {
+      final settings = await build();
+      final order = settings.homeOrder;
+      expect(identical(settings.homeOrder, order), isTrue);
+
+      await settings.moveHomeSection('channels', -1);
+      expect(settings.homeOrder.indexOf('channels'), lessThan(order.indexOf('channels')));
+      expect(identical(settings.homeOrder, order), isFalse);
+
+      await settings.toggleHomeSection('quick');
+      expect(settings.hiddenSections, contains('quick'));
+      expect(identical(settings.hiddenSections, settings.hiddenSections), isTrue);
+    });
   });
 
   group("recordLaunch", () {

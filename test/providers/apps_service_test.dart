@@ -389,6 +389,36 @@ void main() {
     verify(database.listCategoriesWithVisibleApps());
   });
 
+  test("categoriesWithApps keeps one snapshot between rebuilds", () async {
+    final database = MockFLauncherDatabase();
+    final category = fakeCategory(name: "Favorites");
+    final appsService = await _buildInitialisedAppsService(MockFLauncherChannel(), database, [
+      CategoryWithApps(category, [fakeApp()]),
+    ]);
+
+    final first = appsService.categoriesWithApps;
+    expect(identical(appsService.categoriesWithApps, first), isTrue, reason: "every read used to copy the tree");
+    expect(() => first.add(CategoryWithApps(category, const [])), throwsUnsupportedError);
+
+    await appsService.renameCategory(category, "Pinned");
+
+    expect(identical(appsService.categoriesWithApps, first), isFalse);
+  });
+
+  test("reorderApplication moves a tile inside its category", () async {
+    final database = MockFLauncherDatabase();
+    final category = fakeCategory(name: "Favorites");
+    final first = fakeApp(packageName: "a.app", name: "A");
+    final second = fakeApp(packageName: "b.app", name: "B");
+    final appsService = await _buildInitialisedAppsService(MockFLauncherChannel(), database, [
+      CategoryWithApps(category, [first, second]),
+    ]);
+
+    appsService.reorderApplication(category, 0, 1);
+
+    expect(appsService.categoriesWithApps.single.applications.map((app) => app.packageName), ["b.app", "a.app"]);
+  });
+
   test("hideApplication hides application", () async {
     final database = MockFLauncherDatabase();
     final application = fakeApp();

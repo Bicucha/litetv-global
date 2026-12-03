@@ -26,17 +26,20 @@
         android:required="true" />
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="yandex.tv.permission.ACCESS_TV_SOURCE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!--
+      All files access is only a fallback for televisions without any document
+      picker: LiteTV asks for it when it has to browse a USB stick for an APK
+      (see UsbApkPicker). The system picker is always tried first.
+    -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <queries>
         <package android:name="com.cvte.tv.globalui" />
-        <package android:name="com.yandex.tv.live" />
-        <provider android:authorities="android.media.tv;com.yandex.tv.channels_redirect_proxy;com.yandex.tv.channels_hisi_proxy" />
+        <provider android:authorities="android.media.tv" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:host="android.media.tv" />
@@ -65,10 +68,14 @@
         </intent>
     </queries>
 
+    <!--
+      Backups stay on this television: the configuration holds playlist
+      addresses, watch history and preferences. Users move their data with the
+      launcher's own export instead of a cloud backup.
+    -->
     <application android:usesCleartextTraffic="true"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:banner="@drawable/banner"
-        android:fullBackupContent="true"
         android:icon="@mipmap/ic_launcher"
         android:label="${liteTvLabel}">
         <receiver android:name=".ApkInstallReceiver" android:exported="false" />

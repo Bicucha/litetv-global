@@ -446,13 +446,23 @@ class _ChannelTileState extends State<ChannelTile> {
       ? FocusNode(debugLabel: widget.focusLabel ?? 'iptv-${widget.channel.name}')
       : null;
 
+  // The tile is rebuilt on every focus change and scroll, so the request for
+  // firmware programme data is kept until another channel is shown.
+  Future<BroadcastDetails?>? _details;
+
+  @override
+  void didUpdateWidget(covariant ChannelTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.channel.id != widget.channel.id) _details = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final load = widget.loadBroadcast;
     if (load == null) return _tile(context, null);
     return FutureBuilder<BroadcastDetails?>(
       key: ValueKey(widget.channel.id),
-      future: load(widget.channel.id),
+      future: _details ??= load(widget.channel.id),
       builder: (context, snapshot) => _tile(context, snapshot.data),
     );
   }

@@ -65,6 +65,14 @@ Any spare button on the remote can be assigned in **Settings → Television → 
 
 **Diagnostics.** *Settings → System functions → Diagnostics* copies a plain-text report (model, SDK, ABIs, HOME handler, input list, launcher settings) that can be pasted into an issue.
 
+## Privacy
+
+- No advertising, no analytics and no mandatory telemetry. Every measurement stays on the television.
+- Configuration, playlists and watch history are excluded from Android cloud backup, so they do not leave the device through Google's backup service.
+- Cleartext HTTP stays enabled because many IPTV providers only publish `http://` streams. TLS verification is never bypassed, and the launcher refuses a redirect that would downgrade `https` to `http`.
+- *All files access* is requested only when a television has no system file picker at all: LiteTV asks for it to browse a USB stick for an APK. The system picker is always used first.
+- Playlist files are limited to 16 MB, app packages to 1 GB, and every downloaded update is verified against a pinned SHA-256 and signing certificate before installation.
+
 ## Build from source
 
 Use Flutter 3.44.9, JDK 17, Android SDK Platform 36 and Build Tools 36.0.0. On Windows, SQLite tests also need a compatible `sqlite3.dll` on PATH.

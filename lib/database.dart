@@ -137,6 +137,31 @@ class FLauncherDatabase extends _$FLauncherDatabase {
   Future<List<App>> listApplications() =>
       (select(apps)..orderBy([(expr) => OrderingTerm.asc(expr.name.lower())])).get();
 
+  /// Reads the columns the home screen needs for layout without moving the
+  /// icon and banner blobs through memory. Artwork is merged from the previous
+  /// snapshot, so a routine refresh does not re-read megabytes of PNG data.
+  Future<List<App>> listApplicationMetadata() async {
+    final query = selectOnly(apps)
+      ..addColumns([apps.packageName, apps.name, apps.version, apps.hidden, apps.sideloaded])
+      ..orderBy([OrderingTerm.asc(apps.name.lower())]);
+    final rows = await query.get();
+    return [
+      for (final row in rows)
+        App(
+          packageName: row.read(apps.packageName)!,
+          name: row.read(apps.name)!,
+          version: row.read(apps.version)!,
+          hidden: row.read(apps.hidden)!,
+          sideloaded: row.read(apps.sideloaded)!,
+        ),
+    ];
+  }
+
+  /// Loads the artwork of one application, for tiles that are about to be shown.
+  Future<App?> readApplicationArtwork(String packageName) => (select(apps)
+        ..where((tbl) => tbl.packageName.equals(packageName)))
+      .getSingleOrNull();
+
   Future<void> persistApps(List<AppsCompanion> applications) =>
       batch((batch) => batch.insertAllOnConflictUpdate(apps, applications));
 

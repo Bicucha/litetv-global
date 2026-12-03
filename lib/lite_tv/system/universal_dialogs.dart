@@ -79,13 +79,28 @@ String remoteKeyLabel(int code) {
 }
 
 /// Rename inputs or hide them from the quick access row.
-class InputsDialog extends StatelessWidget {
+class InputsDialog extends StatefulWidget {
   const InputsDialog({super.key, required this.english, this.system = const PlatformSystem()});
 
   final bool english;
   final PlatformSystem system;
 
-  String t(String ru, String en) => english ? en : ru;
+  @override
+  State<InputsDialog> createState() => _InputsDialogState();
+}
+
+class _InputsDialogState extends State<InputsDialog> {
+  // The dialog is rebuilt after every rename or hide, so the firmware list is
+  // requested once per opening instead of on each rebuild.
+  late Future<List<SignalInput>> _inputs = widget.system.inputs();
+
+  String t(String ru, String en) => widget.english ? en : ru;
+
+  @override
+  void didUpdateWidget(covariant InputsDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.system, widget.system)) _inputs = widget.system.inputs();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +110,7 @@ class InputsDialog extends StatelessWidget {
       content: SizedBox(
         width: 520,
         child: FutureBuilder<List<SignalInput>>(
-          future: system.inputs(),
+          future: _inputs,
           builder: (context, snapshot) {
             final inputs = snapshot.data ?? const <SignalInput>[];
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -118,7 +133,7 @@ class InputsDialog extends StatelessWidget {
                       input: input,
                       label: settings.inputLabels[input.id] ?? '',
                       visible: !settings.hiddenInputs.contains(input.id),
-                      english: english,
+                      english: widget.english,
                       onSave: (value, visible) {
                         unawaited(settings.setInputLabel(input.id, value));
                         unawaited(settings.setInputHidden(input.id, !visible));
@@ -242,18 +257,26 @@ class AdbHomeDialog extends StatelessWidget {
 }
 
 /// A plain-text report users can paste into an issue.
-class DiagnosticsDialog extends StatelessWidget {
+class DiagnosticsDialog extends StatefulWidget {
   const DiagnosticsDialog({super.key, required this.english, this.system = const PlatformSystem()});
 
   final bool english;
   final PlatformSystem system;
 
-  String t(String ru, String en) => english ? en : ru;
+  @override
+  State<DiagnosticsDialog> createState() => _DiagnosticsDialogState();
+}
+
+class _DiagnosticsDialogState extends State<DiagnosticsDialog> {
+  // Collected once: the dialog is rebuilt while the report is copied.
+  late final Future<String> _reportFuture = _report(context.read<SettingsService>());
+
+  String t(String ru, String en) => widget.english ? en : ru;
 
   Future<String> _report(SettingsService settings) async {
     final buffer = StringBuffer();
     try {
-      final report = await system.report();
+      final report = await widget.system.report();
       buffer.writeln('model: ${report.model}');
       buffer.writeln('sdk: ${report.sdk}');
       buffer.writeln('abis: ${report.abis.join(', ')}');
@@ -264,7 +287,7 @@ class DiagnosticsDialog extends StatelessWidget {
       buffer.writeln('device report: unavailable');
     }
     try {
-      final inputs = await system.inputs();
+      final inputs = await widget.system.inputs();
       buffer.writeln('inputs: ${inputs.isEmpty ? 'none' : inputs.map((i) => '${i.kind}:${i.label}').join(' | ')}');
     } on PlatformException {
       buffer.writeln('inputs: unavailable');
@@ -281,8 +304,7 @@ class DiagnosticsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.read<SettingsService>();
-    final future = _report(settings);
+    final future = _reportFuture;
     return AlertDialog(
       title: Text(t('Диагностика', 'Diagnostics')),
       content: SizedBox(
