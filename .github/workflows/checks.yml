@@ -37,16 +37,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Install SDK packages
+      - name: Show the available Android SDK
         run: |
-          set -euo pipefail
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME/cmdline-tools" || true
-          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
-          test -n "$sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null
-          "$sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" > /dev/null
-          ls "$ANDROID_HOME/build-tools"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "sdk=$sdk"
+          ls "$sdk/platforms" || true
+          ls "$sdk/build-tools" || true
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.44.9"
@@ -74,18 +70,20 @@ jobs:
         run: flutter build apk --release --dart-define=LITETV_GLOBAL=true --split-per-abi
       - name: Check the packaged identity
         run: |
-          set -euo pipefail
+          set -eo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          tools="$(ls -d "$sdk"/build-tools/* | sort -V | tail -n 1)"
+          echo "build-tools=$tools"
           version=$(sed -n 's/^version: \(.*\)+.*/\1/p' pubspec.yaml)
           apk=build/app/outputs/flutter-apk/app-release.apk
-          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+          badging=$("$tools/aapt2" dump badging "$apk")
           echo "$badging" | grep -E '^package:|^native-code:'
           echo "$badging" | grep -q "package: name='com.litetv.launcher.global' versionCode=" \
             || { echo "unexpected applicationId"; exit 1; }
           echo "$badging" | grep -q "versionName='$version'" \
             || { echo "versionName does not match pubspec ($version)"; exit 1; }
           echo "$badging" | grep -q "'arm64-v8a'" || { echo "universal APK lost arm64"; exit 1; }
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" \
-            | grep 'certificate SHA-256 digest'
+          "$tools/apksigner" verify --print-certs "$apk" | grep 'certificate SHA-256 digest'
           for file in build/app/outputs/flutter-apk/*.apk; do
             sha256sum "$file"
           done
