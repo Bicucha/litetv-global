@@ -1,7 +1,6 @@
 package com.litetv.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -16,7 +15,6 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.Button
 import android.widget.LinearLayout
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -161,7 +159,7 @@ class IptvActivity : Activity() {
     private lateinit var view: PlayerView
     private lateinit var message: TextView
     private lateinit var recovery: LinearLayout
-    private lateinit var retryButton: Button
+    private lateinit var retryButton: View
     private var diagnostic = ""
     private var openedAt = 0L
     private var rendered = false
@@ -193,26 +191,24 @@ class IptvActivity : Activity() {
             setPadding(24, 14, 24, 14)
             visibility = View.GONE
         }
-        retryButton = Button(this).apply {
-            text = t("Повторить", "Retry")
-            setOnClickListener { tune(index) }
+        val recoveryActions = LiteTvDialog(this).controls(
+            listOf(t("Повторить", "Retry"), t("Каналы", "Channels"), t("Диагностика", "Diagnostics")),
+        ) { which ->
+            when (which) {
+                0 -> tune(index)
+                1 -> showChannels()
+                else -> LiteTvDialog(this).message(
+                    title = t("Диагностика", "Diagnostics"),
+                    body = diagnostic,
+                    primary = t("Закрыть", "Close"),
+                )
+            }
         }
+        retryButton = recoveryActions.getChildAt(0)
         recovery = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
-            addView(retryButton)
-            addView(Button(context).apply {
-                text = t("Каналы", "Channels")
-                setOnClickListener { showChannels() }
-            })
-            addView(Button(context).apply {
-                text = t("Диагностика", "Diagnostics")
-                setOnClickListener {
-                    AlertDialog.Builder(this@IptvActivity)
-                        .setTitle(text).setMessage(diagnostic)
-                        .setPositiveButton(t("Закрыть", "Close"), null).show()
-                }
-            })
+            addView(recoveryActions)
         }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -377,29 +373,14 @@ class IptvActivity : Activity() {
                 channel.now?.let { append("\n" + t("Сейчас", "Now") + " · " + it) }
                 channel.next?.let { append("\n" + t("Далее", "Next") + " · " + it) }
             }
-        }.toTypedArray()
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(t("Телеканалы", "Channels"))
-            .setSingleChoiceItems(names, index) { box, selection ->
-                tune(selection)
-                box.dismiss()
-            }
-            .create()
-        dialog.setOnShowListener {
-            val density = resources.displayMetrics.density
-            val focus = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xff334b74.toInt())
-                cornerRadius = 7 * density
-                setStroke((3 * density).toInt(), android.graphics.Color.WHITE)
-            }
-            dialog.listView.selector = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), focus)
-                addState(intArrayOf(), android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            }
-            dialog.listView.requestFocus()
-            dialog.listView.setSelection(index)
         }
-        dialog.show()
+        LiteTvDialog(this).list(
+            title = t("Телеканалы", "Channels"),
+            items = names,
+            selected = index,
+            cancelLabel = t("Закрыть", "Close"),
+            onChoose = { selection -> tune(selection) },
+        )
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

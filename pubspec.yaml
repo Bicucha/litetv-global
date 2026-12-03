@@ -1,7 +1,7 @@
 ﻿name: flauncher
 description: LiteTV Launcher for Android TV, based on FLauncher.
 publish_to: none
-version: 0.9.21+35
+version: 0.9.22+36
 
 environment:
   sdk: ">=3.12.0 <4.0.0"

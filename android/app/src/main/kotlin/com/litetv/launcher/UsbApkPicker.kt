@@ -1,13 +1,12 @@
 package com.litetv.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -23,7 +22,7 @@ internal class UsbApkPicker(private val activity: Activity, private val worker: 
     private var reply: ((Result<File?>) -> Unit)? = null
     private var permissionRequest: Int? = null
     private var english = false
-    private var dialog: AlertDialog? = null
+    private var dialog: Dialog? = null
 
     fun open(english: Boolean, reply: (Result<File?>) -> Unit) {
         this.english = english
@@ -65,18 +64,21 @@ internal class UsbApkPicker(private val activity: Activity, private val worker: 
     }
 
     private fun requestAccess() {
-        dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(t("Доступ к USB", "USB access"))
-            .setMessage(t(
+        dialog = LiteTvDialog(activity).message(
+            title = t("Доступ к USB", "USB access"),
+            body = t(
                 "На устройстве нет системного выбора файлов. Android предлагает «Доступ ко всем файлам». " +
                     "LiteTV использует его для просмотра папок съёмного накопителя и чтения выбранного APK.",
                 "The system file picker is unavailable. Android offers All files access. " +
-                    "LiteTV uses it to browse removable storage and read the APK you select."
-            ))
-            .setNegativeButton(android.R.string.cancel) { _, _ -> finish(Result.success(null)) }
-            .setPositiveButton(t("Открыть разрешение Android", "Open Android permission")) { _, _ -> openSettings() }
-            .setOnCancelListener { finish(Result.success(null)) }
-            .show()
+                    "LiteTV uses it to browse removable storage and read the APK you select.",
+            ),
+            primary = t("Открыть разрешение Android", "Open Android permission"),
+            onPrimary = { openSettings() },
+            secondary = t("Отмена", "Cancel"),
+            onSecondary = { finish(Result.success(null)) },
+            dismissible = false,
+            onDismissed = { finish(Result.success(null)) },
+        )
     }
 
     private fun openSettings() {
@@ -147,12 +149,14 @@ internal class UsbApkPicker(private val activity: Activity, private val worker: 
                 }
                 val title = if (atRoot) volume.label else directory.name
                 if (entries.isEmpty()) {
-                    dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                        .setTitle(title)
-                        .setMessage(t("В этой папке нет APK и вложенных папок.", "This folder has no APKs or subfolders."))
-                        .setPositiveButton(t("Назад", "Back")) { _, _ -> back() }
-                        .setOnCancelListener { back() }
-                        .show()
+                    dialog = LiteTvDialog(activity).message(
+                        title = title,
+                        body = t("В этой папке нет APK и вложенных папок.", "This folder has no APKs or subfolders."),
+                        primary = t("Назад", "Back"),
+                        onPrimary = { back() },
+                        dismissible = false,
+                        onDismissed = { back() },
+                    )
                 } else {
                     showList(title, entries.map { if (it.isDirectory) it.name + "/" else it.name },
                         entries.indexOf(selected).coerceAtLeast(0), back) { index ->
@@ -166,21 +170,14 @@ internal class UsbApkPicker(private val activity: Activity, private val worker: 
     }
 
     private fun showList(title: String, labels: List<String>, selected: Int, back: () -> Unit, choose: (Int) -> Unit) {
-        dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(title)
-            .setItems(labels.toTypedArray()) { _, index -> choose(index) }
-            .setNegativeButton(t("Назад", "Back")) { _, _ -> back() }
-            .setOnCancelListener { back() }
-            .show()
-        dialog?.listView?.apply {
-            selector = GradientDrawable().apply {
-                setColor(Color.rgb(61, 81, 126))
-                setStroke((2 * resources.displayMetrics.density).toInt(), Color.WHITE)
-                cornerRadius = 6 * resources.displayMetrics.density
-            }
-            setSelection(selected)
-            requestFocus()
-        }
+        dialog = LiteTvDialog(activity).list(
+            title = title,
+            items = labels,
+            selected = selected,
+            cancelLabel = t("Назад", "Back"),
+            onChoose = choose,
+            onCancel = back,
+        )
     }
 
     private fun fail(code: String) = finish(Result.failure(IllegalStateException(code)))
