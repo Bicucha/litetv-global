@@ -74,6 +74,24 @@ class AppsCategories extends Table {
   Set<Column> get primaryKey => {categoryId, appPackageName};
 }
 
+/// One XMLTV programme per channel. The guide lives in SQLite so a month of
+/// listings for thousands of channels never has to be held in memory: the UI
+/// reads a window around now and the rest stays on disk.
+@DataClassName("EpgProgramme")
+class EpgProgrammes extends Table {
+  TextColumn get guideId => text()();
+
+  /// Programme start and end, in milliseconds since the Unix epoch (UTC).
+  IntColumn get startsAt => integer()();
+
+  IntColumn get endsAt => integer()();
+
+  TextColumn get title => text()();
+
+  @override
+  Set<Column> get primaryKey => {guideId, startsAt};
+}
+
 class CategoryWithApps {
   final Category category;
   final List<App> applications;
@@ -91,7 +109,7 @@ enum CategoryType {
   grid,
 }
 
-@DriftDatabase(tables: [Apps, Categories, AppsCategories])
+@DriftDatabase(tables: [Apps, Categories, AppsCategories, EpgProgrammes])
 class FLauncherDatabase extends _$FLauncherDatabase {
   late final bool wasCreated;
 
@@ -100,12 +118,13 @@ class FLauncherDatabase extends _$FLauncherDatabase {
   FLauncherDatabase.inMemory() : super(LazyDatabase(() => NativeDatabase.memory()));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (migrator) async {
           await migrator.createAll();
+          await _createEpgIndexes();
         },
         onUpgrade: (migrator, from, to) async {
           if (from <= 1) {
@@ -126,12 +145,23 @@ class FLauncherDatabase extends _$FLauncherDatabase {
           if (from <= 4 && from != 1) {
             await migrator.addColumn(apps, apps.sideloaded);
           }
+          if (from <= 5) {
+            // The guide moved from one JSON file into SQLite.
+            await migrator.createTable(epgProgrammes);
+            await _createEpgIndexes();
+          }
         },
         beforeOpen: (openingDetails) async {
           await customStatement('PRAGMA foreign_keys = ON;');
           await customStatement('PRAGMA journal_mode = WAL;');
+          await _createEpgIndexes();
           wasCreated = openingDetails.wasCreated;
         },
+      );
+
+  /// Window queries read by time range, so the guide index covers them.
+  Future<void> _createEpgIndexes() => customStatement(
+        'CREATE INDEX IF NOT EXISTS epg_programmes_window ON epg_programmes (starts_at, ends_at);',
       );
 
   Future<List<App>> listApplications() =>
@@ -226,6 +256,64 @@ class FLauncherDatabase extends _$FLauncherDatabase {
     }
     return categoriesToApps.entries.map((entry) => CategoryWithApps(entry.key, entry.value)).toList();
   }
+
+  /// Programmes for a channel that overlap a time range, ordered by start.
+  Future<List<EpgProgramme>> guideWindow(String guideId, DateTime from, DateTime to) => (select(epgProgrammes)
+        ..where(
+          (tbl) =>
+              tbl.guideId.equals(guideId) &
+              tbl.endsAt.isBiggerThanValue(from.millisecondsSinceEpoch) &
+              tbl.startsAt.isSmallerThanValue(to.millisecondsSinceEpoch),
+        )
+        ..orderBy([(tbl) => OrderingTerm.asc(tbl.startsAt)]))
+      .get();
+
+  /// Replaces the stored guide in one transaction, so a broken import cannot
+  /// leave half a schedule behind.
+  Future<void> replaceGuide(Map<String, List<({int startsAt, int endsAt, String title})>> guide) =>
+      transaction(() async {
+        await delete(epgProgrammes).go();
+        for (final entry in guide.entries) {
+          if (entry.value.isEmpty) continue;
+          await batch(
+            (batch) => batch.insertAll(
+              epgProgrammes,
+              [
+                for (final row in entry.value)
+                  EpgProgrammesCompanion.insert(
+                    guideId: entry.key,
+                    startsAt: row.startsAt,
+                    endsAt: row.endsAt,
+                    title: row.title,
+                  ),
+              ],
+              mode: InsertMode.insertOrReplace,
+            ),
+          );
+        }
+      });
+
+  /// Drops programmes that ended before [before]; the guide is not kept forever.
+  Future<int> pruneGuide(DateTime before) => (delete(epgProgrammes)
+        ..where((tbl) => tbl.endsAt.isSmallerThanValue(before.millisecondsSinceEpoch)))
+      .go();
+
+  Future<int> countProgrammes() async {
+    final expression = epgProgrammes.guideId.count();
+    final query = selectOnly(epgProgrammes)..addColumns([expression]);
+    return (await query.getSingle()).read(expression) ?? 0;
+  }
+
+  /// Every programme in a time range, across all channels. The importer keeps
+  /// the stored guide to a few days, so this stays small enough to group.
+  Future<List<EpgProgramme>> guideRange(DateTime from, DateTime to) => (select(epgProgrammes)
+        ..where(
+          (tbl) =>
+              tbl.endsAt.isBiggerThanValue(from.millisecondsSinceEpoch) &
+              tbl.startsAt.isSmallerThanValue(to.millisecondsSinceEpoch),
+        )
+        ..orderBy([(tbl) => OrderingTerm.asc(tbl.guideId), (tbl) => OrderingTerm.asc(tbl.startsAt)]))
+      .get();
 
   Future<int?> nextAppCategoryOrder(int categoryId) async {
     final query = selectOnly(appsCategories);

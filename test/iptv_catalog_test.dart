@@ -70,4 +70,53 @@ https://radio.example.test:443/listen
     expect(current.next?.title, 'Next');
     expect(schedule(guide['one']!, DateTime.utc(2026, 11, 28, 14)).current, isNull);
   });
+
+  test('XMLTV titles survive CDATA, numeric entities and nested tags', () {
+    final now = DateTime.utc(2026, 11, 28, 12, 0);
+    final guide = parseGuide(
+      '''<tv>
+      <programme channel="one" start="20261128120000 +0000" stop="20261128130000 +0000">
+        <title lang="en"><![CDATA[News & Weather]]></title>
+      </programme>
+      <programme channel="one" start="20261128130000 +0000" stop="20261128140000 +0000">
+        <title>Tom &#38; Jerry &#x41;</title>
+      </programme>
+      <programme channel="one" start="20261128140000 +0000" stop="20261128150000 +0000">
+        <title>Bold <b>movie</b></title>
+      </programme>
+      <programme channel="one" start="20261128150000 +0000" stop="20261128160000 +0000" />
+      </tv>''',
+      {'one'},
+      now,
+    );
+
+    expect(guide['one']!.map((programme) => programme.title), ['News & Weather', 'Tom & Jerry A', 'Bold movie']);
+  });
+
+  test('a document that is not XMLTV is rejected', () {
+    expect(() => parseGuide('<html><body>Not a guide</body></html>', {'one'}, DateTime.utc(2026)), throwsFormatException);
+    expect(() => parseGuide('<html', {'one'}, DateTime.utc(2026)), throwsFormatException);
+    expect(parseGuide('<tv></tv>', {'one'}, DateTime.utc(2026)), isEmpty);
+  });
+
+  test('a large document keeps only the channels the playlist uses', () {
+    final now = DateTime.utc(2026, 11, 28, 12, 0);
+    final buffer = StringBuffer('<tv>');
+    for (var index = 0; index < 20000; index++) {
+      buffer.write(
+        '<programme channel="ch${index % 400}" start="20261128120000 +0000" stop="20261128130000 +0000">'
+        '<title>Programme $index</title></programme>',
+      );
+    }
+    buffer.write('</tv>');
+
+    final watch = Stopwatch()..start();
+    final guide = parseGuide(buffer.toString(), {'ch7'}, now);
+    watch.stop();
+
+    expect(guide.keys, ['ch7']);
+    expect(guide['ch7'], hasLength(50));
+    // The scanner is linear; this only guards against a pathological rewrite.
+    expect(watch.elapsedMilliseconds, lessThan(5000), reason: 'parsing 20k programmes took ${watch.elapsedMilliseconds} ms');
+  });
 }

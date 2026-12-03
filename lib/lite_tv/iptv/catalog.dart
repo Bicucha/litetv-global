@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:xml/xml.dart';
 
 enum TvSource { iptv, yaos, antenna }
 
@@ -146,6 +145,8 @@ List<IptvChannel> parsePlaylist(String source, {Uri? base, String? singleName}) 
 }
 
 final _xmlTime = RegExp(r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?(?:\s+([+-])(\d{2})(\d{2})|\s+UTC)?$');
+final _xmlTitle = RegExp(r'<title[^>]*>([\s\S]*?)</title>');
+final _xmlEntity = RegExp(r'&(#x?[0-9a-fA-F]+|[a-zA-Z]+);');
 
 DateTime? _date(String value) {
   final m = _xmlTime.firstMatch(value.trim());
@@ -166,19 +167,34 @@ DateTime? _date(String value) {
   return m[7] == '-' ? raw.add(offset) : raw.subtract(offset);
 }
 
+/// Reads XMLTV without building a document tree: a million programmes would not
+/// fit in memory on a television, so the scanner walks the text once and keeps
+/// only the entries for the channels the playlist actually uses.
 Map<String, List<Programme>> parseGuide(String source, Set<String> wanted, DateTime now) {
-  final doc = XmlDocument.parse(source);
-  if (doc.rootElement.name.local != 'tv') throw const FormatException('Expected an XMLTV document');
   final result = <String, List<Programme>>{};
   final after = now.add(const Duration(days: 3));
   final before = now.subtract(const Duration(hours: 6));
   var count = 0;
-  for (final entry in doc.rootElement.findElements('programme')) {
-    final id = entry.getAttribute('channel');
+  var cursor = 0;
+  while (count < 50000) {
+    final open = source.indexOf('<programme', cursor);
+    if (open < 0) break;
+    final head = source.indexOf('>', open);
+    if (head < 0) break;
+    final selfClosing = source[head - 1] == '/';
+    final close = selfClosing ? head + 1 : source.indexOf('</programme>', head);
+    if (close < 0) break;
+    final attributes = <String, String>{
+      for (final match in _attribute.allMatches(source.substring(open, head))) match[1]!: match[2]!,
+    };
+    final body = selfClosing ? '' : source.substring(head + 1, close);
+    cursor = selfClosing ? head + 1 : close + '</programme>'.length;
+
+    final id = attributes['channel'];
     if (id == null || !wanted.contains(id)) continue;
-    final start = _date(entry.getAttribute('start') ?? '');
-    final stop = _date(entry.getAttribute('stop') ?? '');
-    final title = entry.getElement('title')?.innerText.trim();
+    final start = _date(attributes['start'] ?? '');
+    final stop = _date(attributes['stop'] ?? '');
+    final title = _title(body);
     if (start == null ||
         stop == null ||
         title == null ||
@@ -189,13 +205,42 @@ Map<String, List<Programme>> parseGuide(String source, Set<String> wanted, DateT
       continue;
     }
     (result[id] ??= []).add(Programme(start, stop, title));
-    if (++count >= 50000) break;
+    count++;
+  }
+  if (result.isEmpty && !source.contains('<programme')) {
+    // An empty document is fine, a broken one is not: keep the error the import
+    // screen shows for files that are not XMLTV at all.
+    if (!source.contains('<tv')) throw const FormatException('Expected an XMLTV document');
   }
   for (final list in result.values) {
     list.sort((a, b) => a.starts.compareTo(b.starts));
   }
   return result;
 }
+
+String? _title(String body) {
+  final match = _xmlTitle.firstMatch(body);
+  if (match == null) return null;
+  var text = match[1]!.trim();
+  final cdata = RegExp(r'^<!\[CDATA\[([\s\S]*?)\]\]>$').firstMatch(text);
+  if (cdata != null) return cdata[1]!.trim();
+  // Titles carry entities such as `&amp;` and `&#39;`, and tags sit around them.
+  text = text.replaceAll(RegExp(r'<[^>]*>'), '');
+  return text.replaceAllMapped(_xmlEntity, (entity) => _decodeEntity(entity[1]!)).trim();
+}
+
+String _decodeEntity(String name) => switch (name) {
+  'amp' => '&',
+  'lt' => '<',
+  'gt' => '>',
+  'quot' => '"',
+  'apos' => "'",
+  _ when name.startsWith('#x') || name.startsWith('#X') => _codePoint(int.tryParse(name.substring(2), radix: 16)),
+  _ when name.startsWith('#') => _codePoint(int.tryParse(name.substring(1))),
+  _ => '&$name;',
+};
+
+String _codePoint(int? value) => value == null || value < 0 || value > 0x10FFFF ? '' : String.fromCharCode(value);
 
 ({Programme? current, Programme? next}) schedule(List<Programme> guide, DateTime now) {
   Programme? current;

@@ -65,7 +65,9 @@ class FLauncherApp extends StatelessWidget {
           );
         },
       ),
-      ChangeNotifierProvider(create: (_) => IptvLibrary(_sharedPreferences)),
+      ChangeNotifierProvider(
+        create: (_) => IptvLibrary(_sharedPreferences, database: _fLauncherDatabase),
+      ),
       ChangeNotifierProvider(
         create: (context) => PerformanceController(settings: context.read<SettingsService>())..load(),
       ),

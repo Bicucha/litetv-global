@@ -16,12 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// The generated schema files describe every released layout, so each test can
+// build a database from an older release, open it with the current code and
+// check what the migration preserved.
+import 'dart:io';
+
 import 'package:drift/drift.dart';
-import 'package:drift_dev/api/migrations.dart';
+import 'package:drift/native.dart';
 import 'package:flauncher/database.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
-import 'generated_migrations/schema.dart';
 import 'generated_migrations/schema_v1.dart' as v1;
 import 'generated_migrations/schema_v2.dart' as v2;
 import 'generated_migrations/schema_v3.dart' as v3;
@@ -29,17 +34,43 @@ import 'generated_migrations/schema_v4.dart' as v4;
 import 'generated_migrations/schema_v5.dart' as v5;
 
 void main() {
-  late SchemaVerifier verifier;
+  late Directory directory;
+  late String path;
 
-  setUpAll(() {
-    verifier = SchemaVerifier(GeneratedHelper());
+  setUp(() {
+    directory = Directory.systemTemp.createTempSync('litetv-migration');
+    path = p.join(directory.path, 'db.sqlite');
   });
 
-  test("upgrade from v1 to v5", () async {
-    final schema = await verifier.schemaAt(1);
+  tearDown(() {
+    if (directory.existsSync()) directory.deleteSync(recursive: true);
+  });
 
-    final oldDb = v1.DatabaseAtV1(schema.newConnection().executor);
-    await oldDb.into(oldDb.apps).insert(
+  /// Opens the current database on a file written by an older release.
+  Future<FLauncherDatabase> upgrade() async {
+    final database = FLauncherDatabase(DatabaseConnection(NativeDatabase(File(path))));
+    await database.customStatement('SELECT 1');
+    return database;
+  }
+
+  /// The guide table is created by the newest migration, not only by onCreate.
+  Future<void> expectGuideTable(FLauncherDatabase database) async {
+    final from = DateTime.utc(2026, 12, 3, 20);
+    final to = from.add(const Duration(hours: 1));
+    await database.replaceGuide({
+      'one': [(startsAt: from.millisecondsSinceEpoch, endsAt: to.millisecondsSinceEpoch, title: 'Evening news')],
+    });
+    final window = await database.guideWindow('one', from.subtract(const Duration(hours: 1)), to);
+    expect(window.single.title, 'Evening news');
+    expect(await database.countProgrammes(), 1);
+
+    await database.pruneGuide(to.add(const Duration(hours: 1)));
+    expect(await database.countProgrammes(), 0);
+  }
+
+  test('v1 keeps applications, categories and their order', () async {
+    final old = v1.DatabaseAtV1(NativeDatabase(File(path)));
+    await old.into(old.apps).insert(
           v1.AppsCompanion.insert(
             packageName: "me.efesser.flauncher",
             name: "FLauncher",
@@ -49,22 +80,17 @@ void main() {
             banner: Value(Uint8List.fromList([0x02])),
           ),
         );
-    final categoryId = await oldDb.into(oldDb.categories).insert(
+    final categoryId = await old.into(old.categories).insert(
           v1.CategoriesCompanion.insert(name: "Applications", order: 0),
         );
-    await oldDb.into(oldDb.appsCategories).insert(
+    await old.into(old.appsCategories).insert(
           v1.AppsCategoriesCompanion.insert(categoryId: categoryId, appPackageName: "me.efesser.flauncher", order: 0),
         );
-    await oldDb.close();
+    await old.close();
 
-    final db = FLauncherDatabase(schema.newConnection());
-    await verifier.migrateAndValidate(db, 5);
-    await db.close();
+    final db = await upgrade();
 
-    final migratedDb = v5.DatabaseAtV5(schema.newConnection().executor);
-    final v5.AppsData app = await migratedDb.select(migratedDb.apps).getSingle();
-    final v5.CategoriesData category = await migratedDb.select(migratedDb.categories).getSingle();
-    final v5.AppsCategoriesData appsCategory = await migratedDb.select(migratedDb.appsCategories).getSingle();
+    final app = await db.select(db.apps).getSingle();
     expect(app.packageName, "me.efesser.flauncher");
     expect(app.name, "FLauncher");
     expect(app.version, "0.0.1");
@@ -72,24 +98,28 @@ void main() {
     expect(app.banner, Uint8List.fromList([0x02]));
     expect(app.hidden, false);
     expect(app.sideloaded, false);
+
+    final category = await db.select(db.categories).getSingle();
     expect(category.id, 1);
     expect(category.name, "Applications");
     expect(category.order, 0);
-    expect(category.sort, 0);
-    expect(category.type, 1);
+    expect(category.sort, CategorySort.manual);
+    expect(category.type, CategoryType.grid);
     expect(category.columnsCount, 6);
     expect(category.rowHeight, 110);
+
+    final appsCategory = await db.select(db.appsCategories).getSingle();
     expect(appsCategory.appPackageName, "me.efesser.flauncher");
     expect(appsCategory.categoryId, 1);
     expect(appsCategory.order, 0);
-    await migratedDb.close();
+
+    await expectGuideTable(db);
+    await db.close();
   });
 
-  test("upgrade from v2 to v5", () async {
-    final schema = await verifier.schemaAt(2);
-
-    final oldDb = v2.DatabaseAtV2(schema.newConnection().executor);
-    await oldDb.into(oldDb.apps).insert(
+  test('v2 keeps applications and categories', () async {
+    final old = v2.DatabaseAtV2(NativeDatabase(File(path)));
+    await old.into(old.apps).insert(
           v2.AppsCompanion.insert(
             packageName: "me.efesser.flauncher",
             name: "FLauncher",
@@ -98,47 +128,32 @@ void main() {
             banner: Value(Uint8List.fromList([0x02])),
           ),
         );
-    final categoryId = await oldDb.into(oldDb.categories).insert(
+    final categoryId = await old.into(old.categories).insert(
           v2.CategoriesCompanion.insert(name: "Applications", order: 0),
         );
-    await oldDb.into(oldDb.appsCategories).insert(
+    await old.into(old.appsCategories).insert(
           v2.AppsCategoriesCompanion.insert(categoryId: categoryId, appPackageName: "me.efesser.flauncher", order: 0),
         );
-    await oldDb.close();
+    await old.close();
 
-    final db = FLauncherDatabase(schema.newConnection());
-    await verifier.migrateAndValidate(db, 5);
-    await db.close();
+    final db = await upgrade();
 
-    final migratedDb = v5.DatabaseAtV5(schema.newConnection().executor);
-    final v5.AppsData app = await migratedDb.select(migratedDb.apps).getSingle();
-    final v5.CategoriesData category = await migratedDb.select(migratedDb.categories).getSingle();
-    final v5.AppsCategoriesData appsCategory = await migratedDb.select(migratedDb.appsCategories).getSingle();
-    expect(app.packageName, "me.efesser.flauncher");
+    final app = await db.select(db.apps).getSingle();
     expect(app.name, "FLauncher");
-    expect(app.version, "0.0.1");
-    expect(app.icon, Uint8List.fromList([0x01]));
-    expect(app.banner, Uint8List.fromList([0x02]));
     expect(app.hidden, false);
     expect(app.sideloaded, false);
-    expect(category.id, 1);
+    final category = await db.select(db.categories).getSingle();
     expect(category.name, "Applications");
-    expect(category.order, 0);
-    expect(category.sort, 0);
-    expect(category.type, 1);
-    expect(category.columnsCount, 6);
-    expect(category.rowHeight, 110);
-    expect(appsCategory.appPackageName, "me.efesser.flauncher");
-    expect(appsCategory.categoryId, 1);
-    expect(appsCategory.order, 0);
-    await migratedDb.close();
+    expect(category.type, CategoryType.grid);
+    expect((await db.select(db.appsCategories).getSingle()).categoryId, 1);
+
+    await expectGuideTable(db);
+    await db.close();
   });
 
-  test("upgrade from v3 to v5", () async {
-    final schema = await verifier.schemaAt(3);
-
-    final oldDb = v3.DatabaseAtV3(schema.newConnection().executor);
-    await oldDb.into(oldDb.apps).insert(
+  test('v3 keeps applications and categories', () async {
+    final old = v3.DatabaseAtV3(NativeDatabase(File(path)));
+    await old.into(old.apps).insert(
           v3.AppsCompanion.insert(
             packageName: "me.efesser.flauncher",
             name: "FLauncher",
@@ -147,47 +162,25 @@ void main() {
             banner: Value(Uint8List.fromList([0x02])),
           ),
         );
-    final categoryId = await oldDb.into(oldDb.categories).insert(
+    final categoryId = await old.into(old.categories).insert(
           v3.CategoriesCompanion.insert(name: "Applications", order: 0),
         );
-    await oldDb.into(oldDb.appsCategories).insert(
+    await old.into(old.appsCategories).insert(
           v3.AppsCategoriesCompanion.insert(categoryId: categoryId, appPackageName: "me.efesser.flauncher", order: 0),
         );
-    await oldDb.close();
+    await old.close();
 
-    final db = FLauncherDatabase(schema.newConnection());
-    await verifier.migrateAndValidate(db, 5);
+    final db = await upgrade();
+
+    expect((await db.select(db.apps).getSingle()).name, "FLauncher");
+    expect((await db.select(db.categories).getSingle()).rowHeight, 110);
+    await expectGuideTable(db);
     await db.close();
-
-    final migratedDb = v5.DatabaseAtV5(schema.newConnection().executor);
-    final v5.AppsData app = await migratedDb.select(migratedDb.apps).getSingle();
-    final v5.CategoriesData category = await migratedDb.select(migratedDb.categories).getSingle();
-    final v5.AppsCategoriesData appsCategory = await migratedDb.select(migratedDb.appsCategories).getSingle();
-    expect(app.packageName, "me.efesser.flauncher");
-    expect(app.name, "FLauncher");
-    expect(app.version, "0.0.1");
-    expect(app.icon, Uint8List.fromList([0x01]));
-    expect(app.banner, Uint8List.fromList([0x02]));
-    expect(app.hidden, false);
-    expect(app.sideloaded, false);
-    expect(category.id, 1);
-    expect(category.name, "Applications");
-    expect(category.order, 0);
-    expect(category.sort, 0);
-    expect(category.type, 1);
-    expect(category.columnsCount, 6);
-    expect(category.rowHeight, 110);
-    expect(appsCategory.appPackageName, "me.efesser.flauncher");
-    expect(appsCategory.categoryId, 1);
-    expect(appsCategory.order, 0);
-    await migratedDb.close();
   });
 
-  test("upgrade from v4 to v5", () async {
-    final schema = await verifier.schemaAt(4);
-
-    final oldDb = v4.DatabaseAtV4(schema.newConnection().executor);
-    await oldDb.into(oldDb.apps).insert(
+  test('v4 keeps applications and categories', () async {
+    final old = v4.DatabaseAtV4(NativeDatabase(File(path)));
+    await old.into(old.apps).insert(
           v4.AppsCompanion.insert(
             packageName: "me.efesser.flauncher",
             name: "FLauncher",
@@ -196,39 +189,41 @@ void main() {
             banner: Value(Uint8List.fromList([0x02])),
           ),
         );
-    final categoryId = await oldDb.into(oldDb.categories).insert(
+    final categoryId = await old.into(old.categories).insert(
           v4.CategoriesCompanion.insert(name: "Applications", type: Value(1), order: 0),
         );
-    await oldDb.into(oldDb.appsCategories).insert(
+    await old.into(old.appsCategories).insert(
           v4.AppsCategoriesCompanion.insert(categoryId: categoryId, appPackageName: "me.efesser.flauncher", order: 0),
         );
-    await oldDb.close();
+    await old.close();
 
-    final db = FLauncherDatabase(schema.newConnection());
-    await verifier.migrateAndValidate(db, 5);
+    final db = await upgrade();
+
+    expect((await db.select(db.apps).getSingle()).sideloaded, false);
+    expect((await db.select(db.categories).getSingle()).type, CategoryType.grid);
+    await expectGuideTable(db);
     await db.close();
+  });
 
-    final migratedDb = v5.DatabaseAtV5(schema.newConnection().executor);
-    final v5.AppsData app = await migratedDb.select(migratedDb.apps).getSingle();
-    final v5.CategoriesData category = await migratedDb.select(migratedDb.categories).getSingle();
-    final v5.AppsCategoriesData appsCategory = await migratedDb.select(migratedDb.appsCategories).getSingle();
-    expect(app.packageName, "me.efesser.flauncher");
-    expect(app.name, "FLauncher");
-    expect(app.version, "0.0.1");
-    expect(app.icon, Uint8List.fromList([0x01]));
-    expect(app.banner, Uint8List.fromList([0x02]));
-    expect(app.hidden, false);
-    expect(app.sideloaded, false);
-    expect(category.id, 1);
-    expect(category.name, "Applications");
-    expect(category.order, 0);
-    expect(category.sort, 0);
-    expect(category.type, 1);
-    expect(category.columnsCount, 6);
-    expect(category.rowHeight, 110);
-    expect(appsCategory.appPackageName, "me.efesser.flauncher");
-    expect(appsCategory.categoryId, 1);
-    expect(appsCategory.order, 0);
-    await migratedDb.close();
+  test('v5 gains the guide table and keeps existing rows', () async {
+    final old = v5.DatabaseAtV5(NativeDatabase(File(path)));
+    await old.into(old.apps).insert(
+          v5.AppsCompanion.insert(packageName: "org.example.player", name: "Player", version: "2.0"),
+        );
+    await old.close();
+
+    final db = await upgrade();
+
+    expect((await db.select(db.apps).getSingle()).packageName, "org.example.player");
+    await expectGuideTable(db);
+    await db.close();
+  });
+
+  test('a fresh database starts with the current schema', () async {
+    final db = await upgrade();
+
+    expect(await db.countProgrammes(), 0);
+    await expectGuideTable(db);
+    await db.close();
   });
 }

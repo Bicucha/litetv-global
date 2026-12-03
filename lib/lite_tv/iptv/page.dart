@@ -44,6 +44,7 @@ class _IptvPageState extends State<IptvPage> with WidgetsBindingObserver {
   }
 
   Timer? _guideClock;
+  Timer? _guideRefresh;
   Timer? _engageTimer;
   bool _engaged = false;
 
@@ -94,10 +95,16 @@ class _IptvPageState extends State<IptvPage> with WidgetsBindingObserver {
       if (!_foreground || widget.library.channels.isEmpty) return;
       setState(() {});
     });
+    // The stored guide is a window, so it is widened again while the screen is
+    // open: otherwise tomorrow's programmes would never appear.
+    _guideRefresh = Timer.periodic(const Duration(minutes: 30), (_) {
+      if (_foreground) unawaited(widget.library.refreshGuideWindow());
+    });
   }
 
   void _stopTimers() {
     _guideClock?.cancel();
+    _guideRefresh?.cancel();
   }
 
   @override

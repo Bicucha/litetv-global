@@ -26,10 +26,9 @@ import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:mockito/annotations.dart';
 
+@GenerateNiceMocks([MockSpec<FLauncherChannel>(), MockSpec<AppsService>()])
 @GenerateMocks([
-  FLauncherChannel,
   WallpaperService,
-  AppsService,
   SettingsService,
 ], customMocks: [
   MockSpec<FLauncherDatabase>(unsupportedMembers: {#alias}),

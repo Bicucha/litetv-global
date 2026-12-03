@@ -10,15 +10,24 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../edition.dart';
+import '../../database.dart';
 import 'catalog.dart';
 import 'parental.dart';
 
 typedef BroadcastDetails = ({Uint8List? logo, List<Programme> programs});
 
 class IptvLibrary extends ChangeNotifier {
-  IptvLibrary(this._prefs, {this.includeYaos = !globalEdition}) : parental = ParentalPolicy(_prefs);
+  IptvLibrary(this._prefs, {this.includeYaos = !globalEdition, FLauncherDatabase? database})
+    // The public parameter keeps its name; the field stays private.
+    // ignore: prefer_initializing_formals
+    : _database = database,
+      parental = ParentalPolicy(_prefs);
 
   final bool includeYaos;
+
+  /// The guide lives in SQLite when the launcher provides the database; the
+  /// in-memory map below only keeps the window the screen needs.
+  final FLauncherDatabase? _database;
 
   static const _platform = MethodChannel('com.litetv.launcher/iptv');
   static const _limit = 16 * 1024 * 1024;
@@ -185,14 +194,16 @@ class IptvLibrary extends ChangeNotifier {
           return (
             sources: readSources(raw),
             guide: guide.map((id, entries) => MapEntry(id, entries.cast<List>().map(Programme.fromJson).toList())),
-
             guideUrl: raw['guideUrl'] as String?,
           );
         });
         _sources = data.sources;
         _rebuildChannels();
-        _guide = data.guide;
-
+        if (_database == null) {
+          _guide = data.guide;
+        } else {
+          await _adoptGuideFromFile(data.guide);
+        }
         guideAddress = data.guideUrl;
       }
     } on FileSystemException {
@@ -202,6 +213,7 @@ class IptvLibrary extends ChangeNotifier {
     } on TypeError {
       // Allow new imports after an incompatible on-disk format.
     }
+    await _loadStoredGuide();
     final snapshot = _prefs.getString('tvBroadcastSnapshot');
     if (snapshot != null) {
       try {
@@ -237,19 +249,72 @@ class IptvLibrary extends ChangeNotifier {
   Future<void> _write(List<IptvSource> sources, Map<String, List<Programme>> guide, String? guideUrl) async {
     final target = await _file();
     await target.parent.create(recursive: true);
+    // With SQLite the guide is not duplicated into the JSON catalogue.
+    final inline = _database == null ? guide : const <String, List<Programme>>{};
     await Isolate.run(() {
       final pending = File(target.path + '.tmp');
-      pending.writeAsStringSync(jsonEncode({'sources': sources, 'guide': guide, 'guideUrl': guideUrl}), flush: true);
+      pending.writeAsStringSync(jsonEncode({'sources': sources, 'guide': inline, 'guideUrl': guideUrl}), flush: true);
       pending.renameSync(target.path);
     });
     await _prefs.setBool('iptvConfigured', true);
     _sources = sources;
     _rebuildChannels();
     _allowed = null;
-    _guide = guide;
+    if (_database == null) _guide = guide;
     guideAddress = guideUrl;
     _changed();
   }
+
+  /// One-time move of a guide that older versions kept inside the JSON file.
+  Future<void> _adoptGuideFromFile(Map<String, List<Programme>> guide) async {
+    final database = _database;
+    if (database == null || guide.isEmpty) return;
+    if (await database.countProgrammes() == 0) {
+      await database.replaceGuide(_rows(guide));
+    }
+  }
+
+  /// Loads the window the screen needs and drops what is already over.
+  Future<void> _loadStoredGuide() async {
+    final database = _database;
+    if (database == null) return;
+    final now = DateTime.now();
+    try {
+      await database.pruneGuide(now.subtract(const Duration(hours: 12)));
+      final rows = await database.guideRange(now.subtract(const Duration(hours: 6)), now.add(const Duration(days: 3)));
+      final grouped = <String, List<Programme>>{};
+      for (final row in rows) {
+        (grouped[row.guideId] ??= []).add(
+          Programme(
+            DateTime.fromMillisecondsSinceEpoch(row.startsAt, isUtc: true),
+            DateTime.fromMillisecondsSinceEpoch(row.endsAt, isUtc: true),
+            row.title,
+          ),
+        );
+      }
+      _guide = grouped;
+    } on Exception {
+      // A database that cannot be read must not stop the channel list.
+    }
+  }
+
+  /// Reloads the guide window; the schedule moves on while the TV screen is open.
+  Future<void> refreshGuideWindow() async {
+    await _loadStoredGuide();
+    _changed();
+  }
+
+  static Map<String, List<({int startsAt, int endsAt, String title})>> _rows(Map<String, List<Programme>> guide) => {
+    for (final entry in guide.entries)
+      entry.key: [
+        for (final programme in entry.value)
+          (
+            startsAt: programme.starts.millisecondsSinceEpoch,
+            endsAt: programme.ends.millisecondsSinceEpoch,
+            title: programme.title,
+          ),
+      ],
+  };
 
   Future<void> toggleFavorite(IptvChannel channel, {Iterable<IptvChannel> variants = const []}) async {
     final updated = favoriteIds;
@@ -289,7 +354,11 @@ class IptvLibrary extends ChangeNotifier {
             if (channel.guideId.isNotEmpty) channel.guideId,
         };
         final decoded = await Isolate.run(() => parseGuide(_text(bytes), wanted, DateTime.now()));
+        if (decoded.isEmpty) throw const FormatException('No programmes for these channels');
+        // The whole schedule goes to SQLite; only the window is kept in memory.
+        if (_database case final database?) await database.replaceGuide(_rows(decoded));
         await _write(_sources, decoded, uri?.toString());
+        if (_database != null) await refreshGuideWindow();
       } else {
         final decoded = await Isolate.run(() => parsePlaylist(_text(bytes), base: base));
         final source = IptvSource.imported(uri, decoded, bytes);

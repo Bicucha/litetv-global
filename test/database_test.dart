@@ -221,4 +221,34 @@ void main() {
 
     expect(index, 2);
   });
+
+  test("the stored guide is filtered by time and grouped by channel", () async {
+    final now = DateTime.utc(2026, 12, 3, 20);
+    await database.replaceGuide({
+      'one': [
+        (startsAt: now.subtract(const Duration(days: 2)).millisecondsSinceEpoch, endsAt: now.subtract(const Duration(hours: 47)).millisecondsSinceEpoch, title: 'Old'),
+        (startsAt: now.millisecondsSinceEpoch, endsAt: now.add(const Duration(hours: 1)).millisecondsSinceEpoch, title: 'Current'),
+        (startsAt: now.add(const Duration(hours: 1)).millisecondsSinceEpoch, endsAt: now.add(const Duration(hours: 2)).millisecondsSinceEpoch, title: 'Next'),
+      ],
+      'two': [
+        (startsAt: now.millisecondsSinceEpoch, endsAt: now.add(const Duration(hours: 1)).millisecondsSinceEpoch, title: 'Other'),
+      ],
+    });
+
+    final window = await database.guideWindow('one', now.subtract(const Duration(minutes: 30)), now.add(const Duration(hours: 3)));
+    expect(window.map((row) => row.title), ['Current', 'Next']);
+
+    final range = await database.guideRange(now.subtract(const Duration(minutes: 30)), now.add(const Duration(hours: 3)));
+    expect(range.map((row) => '${row.guideId}:${row.title}'), ['one:Current', 'one:Next', 'two:Other']);
+
+    // A second import replaces the schedule instead of mixing both.
+    await database.replaceGuide({
+      'one': [(startsAt: now.millisecondsSinceEpoch, endsAt: now.add(const Duration(minutes: 30)).millisecondsSinceEpoch, title: 'Fresh')],
+    });
+    expect(await database.countProgrammes(), 1);
+
+    final pruned = await database.pruneGuide(now.add(const Duration(hours: 1)));
+    expect(pruned, 1);
+    expect(await database.countProgrammes(), 0);
+  });
 }
