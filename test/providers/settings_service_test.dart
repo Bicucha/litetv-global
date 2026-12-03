@@ -26,6 +26,70 @@ void main() {
     SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
   });
 
+  group('universal device settings', () {
+    Future<SettingsService> build() async {
+      SharedPreferences.setMockInitialValues({});
+      return SettingsService(await SharedPreferences.getInstance());
+    }
+
+    test('input mode defaults to direct and round-trips', () async {
+      final settings = await build();
+      expect(settings.inputMode, 'direct');
+
+      await settings.setInputMode('system');
+      expect(settings.inputMode, 'system');
+
+      await settings.setInputMode('direct');
+      expect(settings.inputMode, 'direct');
+    });
+
+    test('hidden inputs and custom labels survive a reload', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final settings = SettingsService(preferences);
+      await settings.setInputHidden('hdmi-2', true);
+      await settings.setInputLabel('hdmi-1', 'Computer');
+
+      final reloaded = SettingsService(preferences);
+      expect(reloaded.hiddenInputs, contains('hdmi-2'));
+      expect(reloaded.inputLabels['hdmi-1'], 'Computer');
+
+      await reloaded.setInputHidden('hdmi-2', false);
+      expect(reloaded.hiddenInputs, isEmpty);
+      await reloaded.setInputLabel('hdmi-1', '   ');
+      expect(reloaded.inputLabels, isEmpty);
+    });
+
+    test('remote keys can be assigned and cleared', () async {
+      final settings = await build();
+      await settings.setKeyAction(172, 'sources');
+      await settings.setKeyAction(568, 'tv');
+
+      expect(settings.keyMap, {172: 'sources', 568: 'tv'});
+
+      await settings.setKeyAction(172, '');
+      expect(settings.keyMap, {568: 'tv'});
+
+      await settings.clearKeyMap();
+      expect(settings.keyMap, isEmpty);
+    });
+
+    test('a broken key map is ignored instead of throwing', () async {
+      SharedPreferences.setMockInitialValues({'key_map': 'not json'});
+      final settings = SettingsService(await SharedPreferences.getInstance());
+
+      expect(settings.keyMap, isEmpty);
+    });
+
+    test('home confirmation is remembered', () async {
+      final settings = await build();
+      expect(settings.homeConfirmed, isFalse);
+
+      await settings.setHomeConfirmed(true);
+      expect(settings.homeConfirmed, isTrue);
+    });
+  });
+
   group("recordLaunch", () {
     Future<SettingsService> build(List<String> recent) async {
       SharedPreferences.setMockInitialValues({'recent_packages': recent});

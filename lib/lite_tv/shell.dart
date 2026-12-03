@@ -31,6 +31,7 @@ import 'sections/tv_page.dart';
 import 'tv_button.dart';
 import 'system/platform_system.dart';
 import 'system/system_dialogs.dart';
+import 'system/universal_dialogs.dart';
 
 enum _Page {
   home('Главная', 'Home'),
@@ -136,6 +137,14 @@ class _LiteTvShellState extends State<LiteTvShell> {
   }
 
   bool _trackRemote(KeyEvent event) {
+    // Only buttons the user mapped are intercepted, so vendor Netflix or
+    // YouTube keys keep their own behaviour.
+    if (event is KeyDownEvent) {
+      final action = _workspace.keyMap[event.physicalKey.usbHidUsage != 0
+          ? event.physicalKey.usbHidUsage
+          : event.logicalKey.keyId];
+      if (action != null && _runRemoteAction(action)) return true;
+    }
     if (event is KeyDownEvent &&
         [
           LogicalKeyboardKey.arrowLeft,
@@ -159,6 +168,55 @@ class _LiteTvShellState extends State<LiteTvShell> {
       }
     }
     return false;
+  }
+
+  bool _runRemoteAction(String action) {
+    switch (action) {
+      case 'sources':
+        unawaited(_openSources());
+      case 'tvapp':
+        unawaited(const PlatformSystem().openTvApp());
+      case 'tv':
+        _open(_Page.tv);
+      case 'apps':
+        _open(_Page.apps);
+      case 'store':
+        _open(_Page.store);
+      case 'settings':
+        _open(_Page.settings);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  /// Android may hand HOME back to the vendor launcher after an OTA update, so
+  /// the launcher re-checks itself and offers to take the role again.
+  Future<void> _checkHomeState() async {
+    final DeviceReport report;
+    try {
+      report = await const PlatformSystem().report();
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+    if (!mounted) return;
+    if (report.isHome) {
+      unawaited(_workspace.setHomeConfirmed(true));
+      return;
+    }
+    if (!_workspace.homeConfirmed) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_t('LiteTV больше не домашний экран.', 'LiteTV is no longer the home screen.')),
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(
+          label: _t('Назначить снова', 'Set again'),
+          onPressed: () => unawaited(const PlatformSystem().requestHome()),
+        ),
+      ),
+    );
   }
 
   void _trackFocus() {
@@ -314,6 +372,7 @@ class _LiteTvShellState extends State<LiteTvShell> {
         // Content focus is not restored after power-on: the launcher opens on
         // the home tab with header focus, otherwise the arrows move into tiles.
         _node(_Page.home).requestFocus();
+        unawaited(_checkHomeState());
       });
     }
 
@@ -682,7 +741,7 @@ class _LiteTvShellState extends State<LiteTvShell> {
             for (final input in _hdmiInputs)
               _quick(
                 'input-${input.id}',
-                input.label,
+                _inputLabel(input),
                 Icons.settings_input_hdmi,
                 () => _openInput(source: input, port: _hdmiPort(input.label)),
                 compact: compact,
@@ -994,9 +1053,14 @@ class _LiteTvShellState extends State<LiteTvShell> {
     if (!same) setState(() => _signalInputs = inputs);
   }
 
-  /// HDMI ports the firmware reports, at most three tiles.
-  List<SignalInput> get _hdmiInputs =>
-      _signalInputs.where((input) => input.kind == 'hdmi').take(3).toList();
+  /// HDMI ports the firmware reports, minus the ones the user hid.
+  List<SignalInput> get _hdmiInputs => _signalInputs
+      .where((input) => input.kind == 'hdmi' && !_workspace.hiddenInputs.contains(input.id))
+      .take(3)
+      .toList();
+
+  /// Name shown for an input: the user's own name wins over the firmware label.
+  String _inputLabel(SignalInput input) => _workspace.inputLabels[input.id] ?? input.label;
 
   /// Port number from labels such as "HDMI 2" or "HDMI3 (PC)".
   int? _hdmiPort(String label) =>
@@ -1012,6 +1076,12 @@ class _LiteTvShellState extends State<LiteTvShell> {
     _inputPending = true;
     const system = PlatformSystem();
     try {
+      // Firmwares that only switch inputs inside their own TV app are handled
+      // first when the user picked that mode.
+      if (_workspace.inputMode == 'system') {
+        final state = await system.sourceMenu();
+        if (state != 'unsupported') return;
+      }
       var input = source;
       if (input == null) {
         final inputs = await system.inputs();
@@ -1020,6 +1090,11 @@ class _LiteTvShellState extends State<LiteTvShell> {
             : port == null
             ? null
             : inputs.where((item) => item.matchesHdmi(port)).firstOrNull;
+        // Nothing to tune directly: let the firmware show its own input list.
+        if (input == null && inputs.isEmpty) {
+          final state = await system.sourceMenu();
+          if (state != 'unsupported') return;
+        }
       }
       final outcome = input == null ? 'unavailable' : await system.openInput(input.id);
       if (outcome != 'unavailable' && outcome != 'unsupported') return;
@@ -1133,6 +1208,26 @@ class _LiteTvShellState extends State<LiteTvShell> {
       ),
       _section('Телевидение', 'Television'),
       _option('sources', _t('Источники сигнала', 'TV inputs'), '', _openSources),
+      _option(
+        'inputs-manage',
+        _t('Переименовать или скрыть входы', 'Rename or hide inputs'),
+        '',
+        () => _dialog((_) => InputsDialog(english: _english)),
+      ),
+      _option(
+        'input-mode',
+        _t('Открытие источников', 'Input handling'),
+        settings.inputMode == 'system'
+            ? _t('Через ТВ-приложение', 'Through the TV app')
+            : _t('Напрямую', 'Direct'),
+        () => settings.setInputMode(settings.inputMode == 'system' ? 'direct' : 'system'),
+      ),
+      _option(
+        'remote-keys',
+        _t('Кнопки пульта', 'Remote buttons'),
+        '${settings.keyMap.length}',
+        () => _dialog((_) => RemoteKeysDialog(english: _english)),
+      ),
       _option('digital', _t('Эфирное ТВ', 'Digital terrestrial TV'), '', () => _openInput(digital: true)),
       if (widget.iptv case final tv?)
         _option(
@@ -1167,7 +1262,18 @@ class _LiteTvShellState extends State<LiteTvShell> {
         'home-control',
         _t('Основной лаунчер', 'Default launcher'),
         '',
-        () => _dialog((_) => HomeControlDialog(english: _english)),
+        () => _dialog(
+          (_) => HomeControlDialog(
+            english: _english,
+            onHomeSelected: () => unawaited(_workspace.setHomeConfirmed(true)),
+          ),
+        ),
+      ),
+      _option(
+        'diagnostics',
+        _t('Диагностика', 'Diagnostics'),
+        '',
+        () => _dialog((_) => DiagnosticsDialog(english: _english)),
       ),
       _option('apk', _t('APK с USB или из памяти', 'APK from USB or storage'), '', _openApk),
       _option(

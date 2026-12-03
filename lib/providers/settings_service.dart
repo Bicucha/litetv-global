@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:convert';
+
 import 'package:flauncher/lite_tv/edition.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -173,4 +175,78 @@ class SettingsService extends ChangeNotifier {
     await _sharedPreferences.setString(_gradientUuidKey, value);
     notifyListeners();
   }
+
+  /// How an input is opened: `direct` starts our own TvView session, `system`
+  /// hands the request to the device TV app first.
+  String get inputMode => _sharedPreferences.getString('input_mode') ?? 'direct';
+
+  Future<void> setInputMode(String value) async {
+    await _save(_sharedPreferences.setString('input_mode', value));
+  }
+
+  /// Inputs the user hid from the quick access row.
+  Set<String> get hiddenInputs => (_sharedPreferences.getStringList('hidden_inputs') ?? const []).toSet();
+
+  Future<void> setInputHidden(String id, bool hidden) async {
+    final current = hiddenInputs;
+    if (!(hidden ? current.add(id) : current.remove(id))) return;
+    await _save(_sharedPreferences.setStringList('hidden_inputs', current.toList()..sort()));
+  }
+
+  /// Custom names for inputs, keyed by the TvInputManager id.
+  Map<String, String> get inputLabels => _decodeMap(_sharedPreferences.getString('input_labels'));
+
+  Future<void> setInputLabel(String id, String label) async {
+    final current = Map<String, String>.from(inputLabels);
+    final value = label.trim();
+    if (value.isEmpty) {
+      current.remove(id);
+    } else {
+      current[id] = value;
+    }
+    await _save(_sharedPreferences.setString('input_labels', _encodeMap(current)));
+  }
+
+  /// Remote buttons the user mapped, keyed by scan code or logical key id.
+  Map<int, String> get keyMap {
+    final raw = _decodeMap(_sharedPreferences.getString('key_map'));
+    return {for (final entry in raw.entries) if (int.tryParse(entry.key) case final code?) code: entry.value};
+  }
+
+  Future<void> setKeyAction(int code, String action) async {
+    final current = {for (final entry in keyMap.entries) '${entry.key}': entry.value};
+    if (action.isEmpty) {
+      current.remove('$code');
+    } else {
+      current['$code'] = action;
+    }
+    await _save(_sharedPreferences.setString('key_map', _encodeMap(current)));
+  }
+
+  Future<void> clearKeyMap() => _save(_sharedPreferences.remove('key_map'));
+
+  /// Set once the launcher has been the default Home, so a later OTA reset is
+  /// noticed on the next start.
+  bool get homeConfirmed => _sharedPreferences.getBool('home_confirmed') ?? false;
+
+  Future<void> setHomeConfirmed(bool value) async {
+    if (homeConfirmed == value) return;
+    await _save(_sharedPreferences.setBool('home_confirmed', value));
+  }
+
+  Map<String, String> _decodeMap(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is String) entry.key as String: entry.value as String,
+      };
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  String _encodeMap(Map<String, String> value) => jsonEncode(value);
 }

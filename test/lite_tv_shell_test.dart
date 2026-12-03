@@ -188,6 +188,30 @@ void main() {
     expect(find.text('Источники'), findsOneWidget);
   });
 
+  testWidgets('hidden and renamed inputs shape the quick access row', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('com.litetv.launcher/system');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'inputs') {
+        return [
+          {'id': 'one', 'label': 'HDMI 1', 'kind': 'hdmi'},
+          {'id': 'two', 'label': 'HDMI 2', 'kind': 'hdmi'},
+        ];
+      }
+      throw MissingPluginException();
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final environment = await load(tester);
+    await environment.settings.setInputLabel('one', 'Computer');
+    await environment.settings.setInputHidden('two', true);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Computer'), findsOneWidget);
+    expect(find.text('HDMI 1'), findsNothing);
+    expect(find.text('HDMI 2'), findsNothing);
+  });
+
   testWidgets('D-pad focus activates tabs without OK', (tester) async {
     final environment = await load(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);

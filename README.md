@@ -4,7 +4,7 @@ LiteTV Global is an English-language home screen for Android TV. Browse and laun
 
 ## Screenshots
 
-These screenshots were captured on a clean English-language Android TV emulator running LiteTV Global v0.9.17.
+These screenshots were captured on a clean English-language Android TV emulator running LiteTV Global v0.9.18.
 
 ![English home screen](screenshots/home.png)
 
@@ -14,7 +14,9 @@ These screenshots were captured on a clean English-language Android TV emulator 
 
 | Store | Settings |
 | --- | --- |
-| ![App catalog with search and categories](screenshots/store.png) | ![English settings](screenshots/settings.png) |
+| ![App catalog with search and categories](screenshots/store.png) | ![TV section of the settings screen with input handling and remote buttons](screenshots/settings.png) |
+
+![Remote button assignment with a captured RED key](screenshots/remote.png)
 
 ## What you can do
 
@@ -26,7 +28,7 @@ These screenshots were captured on a clean English-language Android TV emulator 
 
 ## Install
 
-[Download LiteTV Global v0.9.17](https://github.com/Bicucha/litetv-global/releases/tag/v0.9.17).
+[Download LiteTV Global v0.9.18](https://github.com/Bicucha/litetv-global/releases/tag/v0.9.18).
 
 Choose the universal APK when you're unsure of the device architecture. It includes `armeabi-v7a`, `arm64-v8a` and `x86_64`. The smaller ARM32 APK is intended for devices such as the tested Hartens. Android 7.0 (API 24) is the minimum declared version.
 
@@ -47,6 +49,23 @@ The launcher asks the device what it can do instead of assuming one vendor:
 
 The Store tab lists the apps most people install on a TV first: Netflix, YouTube, Prime Video, Disney+, Max, Apple TV, Spotify, YouTube Music, Plex, Jellyfin, Emby, Twitch, Crunchyroll, Tubi, Pluto TV, Paramount+, Peacock, VLC and Kodi. Choosing an app opens its listing in Google Play (Aurora Store when it is the only store present); apps already installed can be launched straight from the dialog.
 
+## Remote buttons
+
+Any spare button on the remote can be assigned in **Settings → Television → Remote buttons**: press *Assign*, then the button itself. Sources, the system TV app, and the TV, Apps, Store and Settings tabs can be bound, and every mapping can be cleared again. Buttons you never assign are not intercepted, so vendor Netflix, YouTube or Prime keys keep their own behaviour.
+
+## Known vendor notes
+
+| Device family | What to expect |
+| --- | --- |
+| Sony, Philips, TCL, Hisense (Android TV 9+) | `TvInputManager` lists the HDMI ports, so direct switching works and the tiles carry the firmware labels. |
+| Xiaomi and Redmi TV (PatchWall) | HDMI switching usually lives inside PatchWall. Set **Input handling** to *Through the TV app* so the launcher hands the request over instead of opening its own session. |
+| Google TV Streamer, Chromecast with Google TV, Nvidia Shield | These report no HDMI inputs, so only the *Sources* tile appears; it opens the system Live TV app. HOME is driven by the `ROLE_HOME` request. |
+| Boxes and projectors without a tuner | HDMI and antenna entries stay hidden while IPTV playlists keep working. |
+| Firmware that pins its own launcher | The HOME request can return without a selection. LiteTV re-checks itself at every start, offers to take HOME back after an OTA update, and shows the exact `adb shell cmd package set-home-activity` command as the last resort. |
+
+**Diagnostics.** *Settings → System functions → Diagnostics* copies a plain-text report (model, SDK, ABIs, HOME handler, input list, launcher settings) that can be pasted into an issue.
+
+## Build from source
 
 Use Flutter 3.44.9, JDK 17, Android SDK Platform 36 and Build Tools 36.0.0. On Windows, SQLite tests also need a compatible `sqlite3.dll` on PATH.
 
@@ -58,13 +77,13 @@ flutter test --dart-define=LITETV_GLOBAL=true test/global_edition_test.dart
 flutter build apk --debug --dart-define=LITETV_GLOBAL=true
 ```
 
-For a signed v0.9.17 APK, configure `SIGNING_KEYSTORE_PATH`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`. Then build one of the following:
+For a signed v0.9.18 APK, configure `SIGNING_KEYSTORE_PATH`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`. Then build one of the following:
 
 ```text
-flutter build apk --release --dart-define=LITETV_GLOBAL=true --build-number=2031
-flutter build apk --release --dart-define=LITETV_GLOBAL=true --split-per-abi --target-platform android-arm --build-number=1031
+flutter build apk --release --dart-define=LITETV_GLOBAL=true --build-number=2032
+flutter build apk --release --dart-define=LITETV_GLOBAL=true --split-per-abi --target-platform android-arm --build-number=1032
 ```
 
-Flutter adds 1000 to the version code of a split build, so `1031` keeps the same `versionCode 2031` as the universal APK and both files stay interchangeable.
+Flutter adds 1000 to the version code of a split build, so `1031` keeps the same `versionCode 2032` as the universal APK and both files stay interchangeable.
 
 Optional bundled Ambient clips are supplied through `LITETV_AMBIENT_ASSETS`. See [media credits](scripts/ambient-sources.json). LiteTV is licensed under [GNU GPL v3](LICENSE) and incorporates code from FLauncher through the Zomp fork.

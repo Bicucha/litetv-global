@@ -7,14 +7,16 @@ import 'package:flutter/services.dart';
 
 import '../tv_focus.dart';
 import 'platform_system.dart';
+import 'universal_dialogs.dart';
 
 ButtonStyle homeFocusStyle(BuildContext context) => tvFocusStyle(Theme.of(context).colorScheme);
 
 class HomeControlDialog extends StatelessWidget {
-  const HomeControlDialog({super.key, required this.english, this.system = const PlatformSystem()});
+  const HomeControlDialog({super.key, required this.english, this.system = const PlatformSystem(), this.onHomeSelected});
 
   final bool english;
   final PlatformSystem system;
+  final VoidCallback? onHomeSelected;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -22,7 +24,7 @@ class HomeControlDialog extends StatelessWidget {
     content: SizedBox(
       width: 540,
       child: SingleChildScrollView(
-        child: HomeControlPanel(english: english, system: system),
+        child: HomeControlPanel(english: english, system: system, onHomeSelected: onHomeSelected),
       ),
     ),
     actions: [
@@ -36,9 +38,12 @@ class HomeControlDialog extends StatelessWidget {
 }
 
 class HomeControlPanel extends StatefulWidget {
-  const HomeControlPanel({super.key, required this.english, this.system = const PlatformSystem()});
+  const HomeControlPanel({super.key, required this.english, this.system = const PlatformSystem(), this.onHomeSelected});
   final bool english;
   final PlatformSystem system;
+  /// Called after Android confirms LiteTV as HOME, so the shell can remember it.
+  final VoidCallback? onHomeSelected;
+
 
   @override
   State<HomeControlPanel> createState() => _HomeControlPanelState();
@@ -85,6 +90,9 @@ class _HomeControlPanelState extends State<HomeControlPanel> {
       _pending = false;
     }
     if (!mounted) return;
+    if (result == 'selected') {
+      widget.onHomeSelected?.call();
+    }
     setState(() {
       _message = switch (result) {
         'selected' => t('Android назначил LiteTV обработчиком HOME.', 'Android selected LiteTV as its HOME handler.'),
@@ -157,6 +165,11 @@ class _HomeControlPanelState extends State<HomeControlPanel> {
             style: homeFocusStyle(context),
             onPressed: _reload,
             child: Text(t('Проверить обработчик HOME', 'Check HOME handler')),
+          ),
+          TextButton(
+            style: homeFocusStyle(context),
+            onPressed: () => showDialog<void>(context: context, builder: (_) => AdbHomeDialog(english: widget.english)),
+            child: Text(t('Команда ADB для HOME', 'ADB command for HOME')),
           ),
         ],
       );
